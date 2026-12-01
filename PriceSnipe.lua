@@ -14,7 +14,7 @@ BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
-local RESCAN_DELAY = 5      -- seconds between automatic re-searches while nothing qualifies
+local RESCAN_DELAY = 0.5    -- seconds between automatic re-searches while nothing qualifies
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
 local SEARCH_GRACE = 2       -- a press waits on an in-flight search this long before re-sending
@@ -608,7 +608,7 @@ local function DoSearch()
 end
 
 -- Search automatically, checking each tracked item at most once before
--- waiting for another press (keeps well under the 100 searches/minute limit).
+-- waiting for another press or the next automatic re-search.
 local function AutoSearch(reason)
 	if not ahOpen then return end
 	if reason then Print(reason) end
@@ -624,7 +624,7 @@ local function NothingToBuy(reason)
 		DoSearch()
 		return
 	end
-	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %ds."):format(name, reason, RESCAN_DELAY))
+	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %gs."):format(name, reason, RESCAN_DELAY))
 	local token = stateToken
 	C_Timer.After(RESCAN_DELAY, function()
 		if ahOpen and state == "IDLE" and stateToken == token then AutoSearch() end
@@ -1051,7 +1051,7 @@ local HELP_TEXT = table.concat({
 	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 5 seconds while nothing qualifies, and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 0.5 seconds while nothing qualifies, and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",

@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.50
+- Auto-refresh while nothing qualifies is now every 0.5 seconds (was 5). If the auction house is busy, the search runs as soon as it is ready.
+
 ## 1.1.49
 - Price quotes are now requested by your press instead of automatically. Debug logs showed automatic quote requests were never answered (about 4-5s wasted each time), while quotes from a press arrived in about 0.2s.
 - Pressing while waiting for a quote re-sends it immediately instead of being ignored.
