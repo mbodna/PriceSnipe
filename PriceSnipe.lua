@@ -47,7 +47,7 @@ end
 local stateToken = 0
 local watchIndex = 1
 local current   -- { itemID, price, qty }
-local ParseQty, ParsePct, QtyText -- Max Qty / Max % parsing and display
+local ParseQty, QtyText -- Max Qty parsing and display
 local pending   -- purchase details for the current step
 local refreshing      -- itemID of a background re-search while a match is offered
 local bidQueue = {}    -- further auctions at or below max, bought one per press
@@ -769,37 +769,15 @@ status.text:SetPoint("BOTTOMRIGHT", status, "TOPRIGHT", -70, -46)
 
 -- Steps -------------------------------------------------------------------------
 
--- Max Qty: a fixed count. Max %: a percentage of the quantity listed at the
--- cheapest qualifying price. Both can be set.
+-- Max Qty: the most bought in one purchase.
 function ParseQty(text)
 	local n = tonumber((tostring(text or ""):gsub("%s", "")))
 	if n and n >= 1 then return math.floor(n) end
 	return nil
 end
 
-function ParsePct(text)
-	local n = tonumber((tostring(text or ""):gsub("[%s%%]", "")))
-	if n and n > 0 then return math.min(n, 100) end
-	return nil
-end
-
 function QtyText(entry)
-	local parts = {}
-	if entry.qty then table.insert(parts, tostring(entry.qty)) end
-	if entry.pct then table.insert(parts, ("%g%%"):format(entry.pct)) end
-	return table.concat(parts, " or ")
-end
-
--- The fixed Max Qty is bought whenever enough is listed; otherwise Max % of
--- what is listed is bought.
-local function QtyLimit(entry, available)
-	if entry.qty and (available >= entry.qty or not entry.pct) then
-		return entry.qty
-	end
-	if entry.pct then
-		return math.max(1, math.floor(available * entry.pct / 100))
-	end
-	return nil
+	return entry.qty and tostring(entry.qty) or ""
 end
 
 local PRICE_SORT = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
@@ -836,7 +814,7 @@ local function DoSearch()
 	if watchIndex > #list then watchIndex = 1 end
 	local itemID = list[watchIndex]
 	local entry = db.items[itemID]
-	current = { itemID = itemID, price = entry.price, qty = entry.qty, pct = entry.pct }
+	current = { itemID = itemID, price = entry.price, qty = entry.qty }
 
 	if not C_AuctionHouse.IsThrottledMessageSystemReady() then
 		-- Search as soon as the server is ready instead of needing another press.
@@ -903,8 +881,6 @@ local function EvaluateCommodities(itemID)
 	local money = GetMoney()
 	local qty, total = 0, 0
 	local tiers, byPrice = {}, {} -- one entry per price point, cheapest first
-	-- Quantity listed (not ours) at the cheapest price within max, for % limits.
-	local cheapestAvail, cheapestPrice = 0, nil
 	local found = {}
 	for i = 1, num do
 		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
@@ -924,13 +900,7 @@ local function EvaluateCommodities(itemID)
 	RecordPrice(itemID, found[1] and found[1].price or aboveMax[itemID] and aboveMax[itemID].price)
 	matches[itemID] = found
 	RefreshMatches()
-	for i = 1, num do
-		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
-		if not r or r.unitPrice > current.price or (cheapestPrice and r.unitPrice ~= cheapestPrice) then break end
-		cheapestPrice = r.unitPrice
-		cheapestAvail = cheapestAvail + r.quantity - (r.numOwnerItems or 0)
-	end
-	local limit = QtyLimit(current, cheapestAvail)
+	local limit = current.qty
 	for i = 1, num do
 		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
 		-- Only the cheapest price point is bought; never mix prices in one purchase.
@@ -994,7 +964,7 @@ local function EvaluateItems(itemKey)
 
 	-- Only the single cheapest auction is bought (within Max Qty and gold).
 	local queue, money, count = {}, GetMoney(), 0
-	local limit = found[1] and QtyLimit(current, found[1].qty)
+	local limit = found[1] and current.qty
 	for _, bid in ipairs(found) do
 		if limit and count + bid.qty > limit then break end
 		if bid.buyout > money then break end
@@ -1089,10 +1059,9 @@ function events.ADDON_LOADED(name)
 	db.debugLog = db.debugLog or {}
 	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (not db.debug and "off" or "on"))
 	for _, entry in pairs(db.items) do
-		if type(entry.qty) == "string" then
-			entry.pct = ParsePct(entry.qty)
-			entry.qty = nil
-		end
+		-- Percentage limits were removed; drop saved ones.
+		if type(entry.qty) == "string" then entry.qty = nil end
+		entry.pct = nil
 	end
 	frame:UnregisterEvent("ADDON_LOADED")
 end
@@ -1348,7 +1317,7 @@ local HELP_TEXT = table.concat({
 	H .. "Buying logic|r",
 	"1. Searching is automatic once you press Start on the PriceSnipe tab (it is stopped each time the auction house opens and when you switch to another Auction House tab; Stop pauses it and cancels an unconfirmed purchase): right after Start, after every purchase or cancel, and every 0.55 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
-	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
+	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is the most bought in one purchase (e.g. 200). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
 	"5. Press: confirm. If the price changed since the search but is still at or below your max price (and affordable), the purchase goes ahead at the new price. If it is above your max or more than you can afford, the purchase is cancelled and the item is searched again.",
 	"6. If a \"price has increased\" message or popup appears, the new quote is checked against your max price: within it, the purchase continues; otherwise it is cancelled.",
@@ -1359,10 +1328,10 @@ local HELP_TEXT = table.concat({
 	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
-	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
+	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price and Max Qty (purchase limit, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
-	"/snipe add <item> <price> [maxQty] [max%]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200 50%)",
+	"/snipe add <item> <price> [maxQty]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200)",
 	"/snipe remove <item>  - stop tracking an item",
 	"/snipe list  - list tracked items",
 	"/snipe buy  - same as the hotkey (usable in a macro)",
@@ -1423,9 +1392,9 @@ local trackedLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 trackedLabel:SetPoint("TOPLEFT", 14, -32)
 trackedLabel:SetText("Tracked items")
 
--- Columns: item, max price, max quantity, max percentage per purchase, remove button.
-local SETTINGS_COLUMNS = { 150, 86, 60, 50 }
-AddColumnTitles(settings, SETTINGS_COLUMNS, { "Item", "Max Price", "Max Qty", "Max %" }, 14, -52, 32)
+-- Columns: item, max price, max quantity per purchase, remove button.
+local SETTINGS_COLUMNS = { 150, 86, 60 }
+AddColumnTitles(settings, SETTINGS_COLUMNS, { "Item", "Max Price", "Max Qty" }, 14, -52, 32)
 
 local ITEM_ROW_HEIGHT = 24
 local itemScroll = CreateFrame("ScrollFrame", nil, settings, "UIPanelScrollFrameTemplate")
@@ -1513,21 +1482,6 @@ local function ItemRow(index)
 	end
 
 	x = x + SETTINGS_COLUMNS[3] + COLUMN_GAP
-	row.pct = CreateInput(row, SETTINGS_COLUMNS[4] - 8)
-	row.pct:SetPoint("LEFT", x + 6, 0)
-	row.pct.revert = function(box) box:SetText(db.items[row.itemID].pct or "") end
-	row.pct.commit = function(box)
-		local entry = db.items[row.itemID]
-		if not entry then return end
-		local pct = ParsePct(box:GetText())
-		if pct ~= entry.pct then
-			entry.pct = pct
-			Print(("%s max percentage per purchase: %s."):format(ItemName(row.itemID), pct and (pct .. "%") or "none"))
-		end
-		box:SetText(entry.pct or "")
-	end
-
-	x = x + SETTINGS_COLUMNS[4] + COLUMN_GAP
 	row.remove = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
 	row.remove:SetSize(64, 20)
 	row.remove:SetPoint("LEFT", x, 0)
@@ -1554,11 +1508,9 @@ local addPrice = CreateInput(settings, SETTINGS_COLUMNS[2] - 8)
 addPrice:SetPoint("LEFT", addItem, "RIGHT", COLUMN_GAP + 8, 0)
 local addQty = CreateInput(settings, SETTINGS_COLUMNS[3] - 8)
 addQty:SetPoint("LEFT", addPrice, "RIGHT", COLUMN_GAP + 8, 0)
-local addPct = CreateInput(settings, SETTINGS_COLUMNS[4] - 8)
-addPct:SetPoint("LEFT", addQty, "RIGHT", COLUMN_GAP + 8, 0)
 local addButton = CreateFrame("Button", nil, settings, "UIPanelButtonTemplate")
 addButton:SetSize(64, 20)
-addButton:SetPoint("LEFT", addPct, "RIGHT", COLUMN_GAP, 0)
+addButton:SetPoint("LEFT", addQty, "RIGHT", COLUMN_GAP, 0)
 addButton:SetText("Add")
 
 local addHint = settings:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -1566,7 +1518,7 @@ addHint:SetPoint("TOPLEFT", addItem, "BOTTOMLEFT", -6, -4)
 addHint:SetPoint("RIGHT", settings, "RIGHT", -14, 0)
 addHint:SetJustifyH("LEFT")
 addHint:SetText("Item: click here holding an item, shift-click an item, or type an ID or exact name.\n"
-	.. "Price examples: 25, 25c, 1s50c, 2g.  Max Qty (e.g. 200) is bought when enough is listed, otherwise Max % (e.g. 50) of what's listed. Blank = no limit.")
+	.. "Price examples: 25, 25c, 1s50c, 2g.  Max Qty (e.g. 200) is the most bought per purchase. Blank = no limit.")
 
 -- Shift-clicking an item while the item box has focus puts its link there.
 local function InsertItemLink(link)
@@ -1611,7 +1563,7 @@ local function AddFromInputs()
 		Print("Invalid price. Examples: 25, 25c, 1s50c, 2g")
 		return
 	end
-	local entry = { price = price, qty = ParseQty(addQty:GetText()), pct = ParsePct(addPct:GetText()) }
+	local entry = { price = price, qty = ParseQty(addQty:GetText()) }
 	db.items[itemID] = entry
 	local limit = QtyText(entry)
 	Print(("Watching %s at %s or less%s."):format(ItemName(itemID), Money(price),
@@ -1619,20 +1571,16 @@ local function AddFromInputs()
 	addItem:SetText("")
 	addPrice:SetText("")
 	addQty:SetText("")
-	addPct:SetText("")
 	addItem:ClearFocus()
 	addPrice:ClearFocus()
 	addQty:ClearFocus()
-	addPct:ClearFocus()
 	RefreshSettings()
 end
 addButton:SetScript("OnClick", AddFromInputs)
 addQty:SetScript("OnEnterPressed", AddFromInputs)
-addPct:SetScript("OnEnterPressed", AddFromInputs)
 addItem:SetScript("OnTabPressed", function() addPrice:SetFocus() end)
 addPrice:SetScript("OnTabPressed", function() addQty:SetFocus() end)
-addQty:SetScript("OnTabPressed", function() addPct:SetFocus() end)
-addPct:SetScript("OnTabPressed", function() addItem:SetFocus() end)
+addQty:SetScript("OnTabPressed", function() addItem:SetFocus() end)
 
 -- Actions ----------------------------------------------------------------------
 
@@ -1788,7 +1736,6 @@ function RefreshSettings()
 		row.name:SetText(entry.disabled and Grey(ItemName(itemID)) or ItemName(itemID))
 		if not row.price:HasFocus() then row.price:SetText(PriceText(entry.price)) end
 		if not row.qty:HasFocus() then row.qty:SetText(entry.qty or "") end
-		if not row.pct:HasFocus() then row.pct:SetText(entry.pct or "") end
 		row:Show()
 	end
 	emptyText:SetShown(#list == 0)
@@ -1959,7 +1906,7 @@ end
 
 local function Help()
 	Print("Commands:")
-	print("  /snipe add <item link | itemID | \"Item Name\"> <price> [maxQty] [max%]")
+	print("  /snipe add <item link | itemID | \"Item Name\"> <price> [maxQty]")
 	print("      price examples: 25  |  25c  |  1s50c  |  2g  (e.g. 200 50% = buy 200 if listed, else 50%)")
 	print("  /snipe remove <item>")
 	print("  /snipe list")
@@ -1996,7 +1943,7 @@ SlashCmdList.PRICESNIPE = function(input)
 		end
 		local entry = { price = price }
 		for token in (limits or ""):gmatch("%S+") do
-			if token:find("%%$") then entry.pct = ParsePct(token) else entry.qty = ParseQty(token) end
+			entry.qty = ParseQty(token) or entry.qty
 		end
 		db.items[itemID] = entry
 		local limit = QtyText(entry)

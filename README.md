@@ -4,7 +4,7 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 
 ## Features
 
-- Track items with a max price, plus optional **Max Qty** (static) and **Max %** (of the cheapest listing) limits.
+- Track items with a max price, plus an optional **Max Qty** per purchase.
 - Searching runs automatically; then one press requests the price quote and one press confirms (Blizzard only answers these from a key press or click).
 - Buys only the cheapest price point per purchase; proceeds if the price changes but stays within your max, cancels if it goes above.
 - PriceSnipe tab in the Auction House window with Start/Stop (automatic searching only runs while started), a matching-auctions list and a live activity feed.
@@ -19,7 +19,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 
 | Command | Description |
 | --- | --- |
-| `/snipe add <item> <price> [maxQty] [max%]` | Track an item (link, ID or "Exact Name"; price as 25, 25c, 1s50c, 2g), e.g. `/snipe add "Linen Cloth" 25c 200 50%` |
+| `/snipe add <item> <price> [maxQty]` | Track an item (link, ID or "Exact Name"; price as 25, 25c, 1s50c, 2g), e.g. `/snipe add "Linen Cloth" 25c 200` |
 | `/snipe remove <item>` | Stop tracking an item |
 | `/snipe list` | List tracked items |
 | `/snipe buy` | Same as the hotkey (usable in a macro) |
