@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.52
+- Auto-refresh delay is now 0.6 seconds.
+- The hotkey no longer refreshes the auction house; it only buys. Searching is fully automatic, including after a timeout or reset.
+
 ## 1.1.51
 - Auto-refresh keeps running every 0.5 seconds while a match is waiting for your Buy press, so the offer and match list stay current. It stops once you press Buy and resumes after the purchase.
 

@@ -14,10 +14,9 @@ BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
-local RESCAN_DELAY = 0.5    -- seconds between automatic re-searches while nothing qualifies
+local RESCAN_DELAY = 0.6    -- seconds between automatic re-searches
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
-local SEARCH_GRACE = 2       -- a press waits on an in-flight search this long before re-sending
 local pricingSince = 0
 local searchSentAt = 0
 
@@ -172,11 +171,22 @@ local function CancelPurchase()
 	end
 end
 
+local AutoSearch
+
 local function SetState(newState, text)
 	DebugLog("STATE", state .. " -> " .. newState .. (text and (": " .. text) or ""))
 	state = newState
 	stateToken = stateToken + 1
 	if text then SetStatus(text) end
+	-- Idle always searches again on its own; the hotkey never refreshes.
+	if newState == "IDLE" then
+		local token = stateToken
+		local function Rescan()
+			if not ahOpen or stateToken ~= token then return end
+			if #WatchList() > 0 then AutoSearch() else C_Timer.After(RESCAN_DELAY, Rescan) end
+		end
+		C_Timer.After(RESCAN_DELAY, Rescan)
+	end
 	-- Waiting states fall back to IDLE if the server never answers.
 	if newState == "SEARCHING" or newState == "PRICING" or newState == "BUYING" or newState == "THROTTLED" then
 		local token = stateToken
@@ -184,7 +194,7 @@ local function SetState(newState, text)
 			if stateToken == token then
 				if newState == "PRICING" then CancelPurchase() end
 				Print("No response from the server, resetting.")
-				SetState("IDLE", "Timed out. Press hotkey to refresh.")
+				SetState("IDLE", "Timed out. Searching again shortly.")
 			end
 		end)
 	end
@@ -628,7 +638,7 @@ end
 
 -- Search automatically, checking each tracked item at most once before
 -- waiting for another press or the next automatic re-search.
-local function AutoSearch(reason)
+function AutoSearch(reason)
 	if not ahOpen then return end
 	if reason then Print(reason) end
 	searchesLeft = #WatchList()
@@ -644,10 +654,6 @@ local function NothingToBuy(reason)
 		return
 	end
 	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %gs."):format(name, reason, RESCAN_DELAY))
-	local token = stateToken
-	C_Timer.After(RESCAN_DELAY, function()
-		if ahOpen and state == "IDLE" and stateToken == token then AutoSearch() end
-	end)
 end
 
 -- Quote requests only get an answer when sent from a key press (requests sent
@@ -786,17 +792,13 @@ function PriceSnipe_Step()
 		return
 	end
 
-	if state == "IDLE" then
-		AutoSearch()
-	elseif state == "READY_START" then
+	-- Presses only buy; refreshing is left to the automatic searches.
+	if state == "READY_START" then
 		StartPurchase()
 	elseif state == "PRICING" then
 		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
 		-- (keeping the purchase) instead of starting over.
 		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
-	elseif state == "THROTTLED" or (state == "SEARCHING" and GetTime() - searchSentAt < SEARCH_GRACE) then
-		-- A search is already queued or on its way; re-sending would only delay it.
-		return
 	elseif state == "READY_CONFIRM" then
 		C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
 		confirmedCommodity = pending
@@ -805,10 +807,6 @@ function PriceSnipe_Step()
 		C_AuctionHouse.PlaceBid(pending.auctionID, pending.buyout)
 		pendingBids[pending.auctionID] = pending
 		SetState("BUYING", "Purchase sent...")
-	else
-		-- Still waiting on the server: give up on that and refresh instead.
-		-- Purchases already sent are still logged when the server answers.
-		AutoSearch()
 	end
 end
 
@@ -839,12 +837,8 @@ function events.AUCTION_HOUSE_SHOW()
 	sessionID, sessionStart = db.sessionCount, time()
 	wipe(matches)
 	RefreshMatches()
-	SetState("IDLE", "Press your PriceSnipe hotkey to refresh.")
+	SetState("IDLE", "Searching shortly...")
 	status:Show()
-	-- Pre-load the first search so the first press can go straight to Buy.
-	C_Timer.After(0.5, function()
-		if ahOpen and state == "IDLE" and #WatchList() > 0 then AutoSearch() end
-	end)
 end
 
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
@@ -1029,7 +1023,7 @@ local function ResetStep()
 	if state == "PRICING" or state == "READY_CONFIRM" then
 		CancelPurchase()
 	end
-	SetState("IDLE", "Reset. Press hotkey to refresh.")
+	SetState("IDLE", "Reset. Searching again shortly.")
 end
 
 -- Copper as text that ParsePrice reads back, e.g. 1g2s50c.
@@ -1083,7 +1077,7 @@ local HELP_TEXT = table.concat({
 	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 0.5 seconds (also while a match waits for your press, so it stays current), and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, and every 0.6 seconds (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
