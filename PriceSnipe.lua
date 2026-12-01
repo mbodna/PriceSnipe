@@ -136,7 +136,7 @@ end
 -- Status display --------------------------------------------------------------
 
 local status = CreateFrame("Frame", "PriceSnipeStatus", UIParent, "BackdropTemplate")
-status:SetSize(560, 360)
+status:SetSize(560, 400)
 status:SetPoint("TOP", UIParent, "TOP", 0, -120)
 status:SetMovable(true)
 status:EnableMouse(true)
@@ -172,6 +172,10 @@ local function CancelPurchase()
 end
 
 local AutoSearch
+-- Automatic searching only runs after Start is pressed (stopped on every AH visit).
+local running = false
+local startButton
+local STOPPED_TEXT = "Stopped. Press Start (PriceSnipe tab) or /snipe start to search."
 
 local function RescanDelay()
 	return db and db.rescanDelay or DEFAULT_RESCAN
@@ -186,7 +190,7 @@ local function SetState(newState, text)
 	if newState == "IDLE" then
 		local token = stateToken
 		local function Rescan()
-			if not ahOpen or stateToken ~= token then return end
+			if not ahOpen or not running or stateToken ~= token then return end
 			if #WatchList() > 0 then AutoSearch() else C_Timer.After(RescanDelay(), Rescan) end
 		end
 		C_Timer.After(RescanDelay(), Rescan)
@@ -316,7 +320,7 @@ matchLabel:SetText("Matching auctions")
 local matchList = CreateColumnList(status, MATCH_COLUMNS)
 matchList.scroll:SetPoint("TOPLEFT", 60, -68)
 matchList.scroll:SetPoint("TOPRIGHT", -28, -68)
-matchList.scroll:SetHeight(120)
+matchList.scroll:SetHeight(160)
 
 function RefreshMatches()
 	matchList:Clear()
@@ -339,10 +343,10 @@ end
 local FEED_MAX = 200
 local feed = {}
 local feedLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-feedLabel:SetPoint("TOPLEFT", 60, -194)
+feedLabel:SetPoint("TOPLEFT", 60, -234)
 feedLabel:SetText("Activity")
 local feedList = CreateColumnList(status, { 50, 400 })
-feedList.scroll:SetPoint("TOPLEFT", 60, -212)
+feedList.scroll:SetPoint("TOPLEFT", 60, -252)
 feedList.scroll:SetPoint("BOTTOMRIGHT", -28, 8)
 
 function FeedLog(text)
@@ -603,7 +607,7 @@ local PRICE_SORT = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort
 local function ScheduleRefresh()
 	local token = stateToken
 	C_Timer.After(RescanDelay(), function()
-		if not ahOpen or stateToken ~= token or not current or not pending then return end
+		if not ahOpen or not running or stateToken ~= token or not current or not pending then return end
 		if state ~= "READY_BID" and (state ~= "READY_START" or pending.quoteRequested) then return end
 		if C_AuctionHouse.IsThrottledMessageSystemReady() then
 			C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(current.itemID), PRICE_SORT, true)
@@ -644,6 +648,10 @@ end
 -- waiting for another press or the next automatic re-search.
 function AutoSearch(reason)
 	if not ahOpen then return end
+	if not running then
+		SetState("IDLE", STOPPED_TEXT)
+		return
+	end
 	if reason then Print(reason) end
 	searchesLeft = #WatchList()
 	DoSearch()
@@ -797,7 +805,9 @@ function PriceSnipe_Step()
 	end
 
 	-- Presses only buy; refreshing is left to the automatic searches.
-	if state == "READY_START" then
+	if state == "IDLE" and not running then
+		SetStatus(STOPPED_TEXT)
+	elseif state == "READY_START" then
 		StartPurchase()
 	elseif state == "PRICING" then
 		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
@@ -812,6 +822,34 @@ function PriceSnipe_Step()
 		pendingBids[pending.auctionID] = pending
 		SetState("BUYING", "Purchase sent...")
 	end
+end
+
+-- Auction House tab -------------------------------------------------------------
+-- The main window lives in a PriceSnipe tab on the Auction House (via LibAHTab,
+-- shared with Auctionator & co). Falls back to a separate window if that fails.
+
+local function AttachToAuctionHouse()
+	if status.attached then return true end
+	local LibAHTab = LibStub and LibStub("LibAHTab-1-0", true)
+	if not LibAHTab or not AuctionHouseFrame or not AuctionHouseFrame.Tabs then return false end
+	status:SetParent(AuctionHouseFrame)
+	status:ClearAllPoints()
+	status:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPLEFT", 8, -28)
+	status:SetPoint("BOTTOMRIGHT", AuctionHouseFrame, "BOTTOMRIGHT", -6, 28)
+	local ok, err = pcall(LibAHTab.CreateTab, LibAHTab, "PriceSnipe", status, "PriceSnipe")
+	if not ok then
+		DebugLog("TAB", tostring(err))
+		status:SetParent(UIParent)
+		status:ClearAllPoints()
+		status:SetSize(560, 400)
+		status:SetPoint("TOP", UIParent, "TOP", 0, -120)
+		return false
+	end
+	status:SetMovable(false)
+	status:SetScript("OnDragStart", nil)
+	status:SetScript("OnDragStop", nil)
+	status.attached = true
+	return true
 end
 
 -- Events --------------------------------------------------------------------------
@@ -841,12 +879,14 @@ function events.AUCTION_HOUSE_SHOW()
 	sessionID, sessionStart = db.sessionCount, time()
 	wipe(matches)
 	RefreshMatches()
-	SetState("IDLE", "Searching shortly...")
-	status:Show()
+	running = false
+	if startButton then startButton:SetText("Start") end
+	SetState("IDLE", STOPPED_TEXT)
+	if not AttachToAuctionHouse() then status:Show() end
 end
 
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
-	if ahOpen and state == "THROTTLED" then DoSearch() end
+	if ahOpen and running and state == "THROTTLED" then DoSearch() end
 end
 
 function events.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED()
@@ -1027,7 +1067,7 @@ local function ResetStep()
 	if state == "PRICING" or state == "READY_CONFIRM" then
 		CancelPurchase()
 	end
-	SetState("IDLE", "Reset. Searching again shortly.")
+	SetState("IDLE", running and "Reset. Searching again shortly." or STOPPED_TEXT)
 end
 
 -- Copper as text that ParsePrice reads back, e.g. 1g2s50c.
@@ -1078,10 +1118,10 @@ settings.title:SetText("PriceSnipe v" .. VERSION .. " - Settings")
 local H = "|cffffd100"
 local HELP_TEXT = table.concat({
 	H .. "What PriceSnipe does|r",
-	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
+	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the PriceSnipe tab, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, and every 0.6 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic once you press Start on the PriceSnipe tab (it is stopped each time the auction house opens; Stop pauses it and cancels an unconfirmed purchase): right after Start, after every purchase or cancel, and every 0.6 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
@@ -1090,8 +1130,8 @@ local HELP_TEXT = table.concat({
 	"7. Non-stackable items (gear etc.): the single cheapest auction at or below your max is bought per purchase.",
 	"8. After a purchase the same item is searched again right away, so the next press confirms the next purchase.",
 	"",
-	H .. "Main window|r",
-	"Shown while the auction house is open. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from). Activity is a live feed of searches, quotes, purchases and messages.",
+	H .. "PriceSnipe tab|r",
+	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey (which also works while another tab is shown). Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
 	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.6) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
@@ -1102,6 +1142,7 @@ local HELP_TEXT = table.concat({
 	"/snipe list  - list tracked items",
 	"/snipe buy  - same as the hotkey (usable in a macro)",
 	"/snipe reset  - cancel the current step",
+	"/snipe start | stop  - start/stop automatic searching (same as the Start/Stop button)",
 	"/snipe history  - open the order history",
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
@@ -1521,13 +1562,42 @@ settingsButton:SetPoint("TOPRIGHT", -6, -22)
 settingsButton:SetText("Settings")
 settingsButton:SetScript("OnClick", function() settings:SetShown(not settings:IsShown()) end)
 
--- Same as pressing the hotkey or typing /snipe buy (the status bar only shows while the AH is open).
+-- Start/Stop automatic searching. Stopping cancels a purchase that hasn't been confirmed yet.
+local function SetRunning(on)
+	if on and not ahOpen then
+		Print("Open the auction house first.")
+		return
+	end
+	running = on
+	startButton:SetText(on and "Stop" or "Start")
+	if on then
+		Print("Started searching.")
+		AutoSearch()
+	else
+		if state == "PRICING" or state == "READY_CONFIRM" or (state == "READY_START" and pending and pending.quoteRequested) then
+			CancelPurchase()
+		end
+		refreshing = nil
+		if ahOpen then
+			Print("Stopped searching.")
+			SetState("IDLE", STOPPED_TEXT)
+		end
+	end
+end
+
+startButton = CreateFrame("Button", nil, status, "UIPanelButtonTemplate")
+startButton:SetSize(50, 36) -- the height of the status line at the top
+startButton:SetPoint("TOPLEFT", 4, -4)
+startButton:SetText("Start")
+startButton:SetScript("OnClick", function() SetRunning(not running) end)
+
+-- Same as pressing the hotkey or typing /snipe buy.
 local buyButton = CreateFrame("Button", nil, status, "UIPanelButtonTemplate")
-buyButton:SetSize(50, 36) -- the height of the status line at the top
-buyButton:SetPoint("TOPLEFT", 4, -4)
+buyButton:SetSize(50, 36)
+buyButton:SetPoint("TOPLEFT", 58, -4)
 buyButton:SetText("Buy")
 buyButton:SetScript("OnClick", function() PriceSnipe_Step() end)
-status.text:SetPoint("TOPLEFT", 60, -6)
+status.text:SetPoint("TOPLEFT", 114, -6)
 
 -- Minimap button ------------------------------------------------------------------
 -- Same approach as Disenchantry: a LibDataBroker launcher shown on the minimap by
@@ -1635,6 +1705,7 @@ local function Help()
 	print("  /snipe list")
 	print("  /snipe buy   (same as the hotkey; usable in a macro)")
 	print("  /snipe reset (cancel the current step)")
+	print("  /snipe start | stop  (start/stop automatic searching)")
 	print("  /snipe history        (open the order history window)")
 	print("  /snipe history clear  (erase the order history)")
 	print("  /snipe settings  (open the settings window)")
@@ -1701,6 +1772,10 @@ SlashCmdList.PRICESNIPE = function(input)
 		PriceSnipe_Step()
 	elseif cmd == "reset" then
 		ResetStep()
+	elseif cmd == "start" then
+		SetRunning(true)
+	elseif cmd == "stop" then
+		SetRunning(false)
 	elseif cmd == "settings" or cmd == "config" or cmd == "options" then
 		settings:SetShown(not settings:IsShown())
 	elseif cmd == "minimap" then

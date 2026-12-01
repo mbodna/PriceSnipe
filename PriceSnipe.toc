@@ -2,11 +2,12 @@
 ## Title: PriceSnipe
 ## Notes: Buy auction house items at or below a price you set, one hotkey press at a time.
 ## Author: mbodna
-## Version: 1.2.1
+## Version: 1.2.2
 ## SavedVariables: PriceSnipeDB
 
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
 Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
 Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
+Libs\LibAHTab\LibAHTab.lua
 PriceSnipe.lua

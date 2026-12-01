@@ -7,7 +7,7 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 - Track items with a max price, plus optional **Max Qty** (static) and **Max %** (of the cheapest listing) limits.
 - Searching runs automatically; then one press requests the price quote and one press confirms (Blizzard only answers these from a key press or click).
 - Buys only the cheapest price point per purchase; proceeds if the price changes but stays within your max, cancels if it goes above.
-- Main window with a matching-auctions list and a live activity feed.
+- PriceSnipe tab in the Auction House window with Start/Stop (automatic searching only runs while started), a matching-auctions list and a live activity feed.
 - Order history grouped into trade sessions (one per auction house visit).
 - Settings window (drag an item onto the item field to add it), help window, configurable hotkey, and a minimap button.
 
@@ -24,6 +24,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe list` | List tracked items |
 | `/snipe buy` | Same as the hotkey (usable in a macro) |
 | `/snipe reset` | Cancel the current step |
+| `/snipe start` / `/snipe stop` | Start/stop automatic searching (same as the Start/Stop button) |
 | `/snipe history` | Open the order history (`/snipe history clear` erases it) |
 | `/snipe settings` | Open the settings window |
 | `/snipe minimap` | Show/hide the minimap button |
@@ -33,4 +34,4 @@ Open the settings window and click **Help** for the full command list and buying
 
 ## Libraries
 
-Includes LibStub, CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 under their respective licenses.
+Includes LibStub, CallbackHandler-1.0, LibDataBroker-1.1, LibDBIcon-1.0 and LibAHTab (MIT, from Auctionator) under their respective licenses.
