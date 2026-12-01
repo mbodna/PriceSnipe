@@ -37,7 +37,7 @@ local function DebugArg(v)
 	return tostring(v)
 end
 local function DebugLog(kind, text)
-	if not db or db.debug == false then return end
+	if not db or not db.debug then return end
 	local log = db.debugLog
 	log[#log + 1] = ("%s %10.3f [%s] %s"):format(date("%Y-%m-%d %H:%M:%S"), GetTime(), kind, text)
 	if #log > DEBUG_MAX + 500 then
@@ -826,7 +826,7 @@ function events.ADDON_LOADED(name)
 	db.items = db.items or {}
 	db.history = db.history or {}
 	db.debugLog = db.debugLog or {}
-	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (db.debug == false and "off" or "on"))
+	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (not db.debug and "off" or "on"))
 	for _, entry in pairs(db.items) do
 		if type(entry.qty) == "string" then
 			entry.pct = ParsePct(entry.qty)
@@ -1015,7 +1015,7 @@ function events.COMMODITY_PURCHASE_FAILED()
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
-	if db and db.debug ~= false then
+	if db and db.debug then
 		local args = {}
 		for i = 1, select("#", ...) do args[i] = DebugArg((select(i, ...))) end
 		DebugLog("EVENT", event .. (#args > 0 and (" " .. table.concat(args, ", ")) or ""))
@@ -1111,7 +1111,7 @@ local HELP_TEXT = table.concat({
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
 	"/snipe minimap  - show/hide the minimap button",
-	"/snipe debug [on | off | clear]  - debug log (on by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
+	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
 	H .. "Minimap button|r",
 	"Left-click: settings. Right-click: order history. Drag to move.",
@@ -1691,7 +1691,7 @@ SlashCmdList.PRICESNIPE = function(input)
 			db.debug = (arg == "on")
 			Print("Debug log " .. arg .. ".")
 		else
-			Print(("Debug log is %s with %d lines. Type /reload to write it to WTF\\Account\\<account>\\SavedVariables\\PriceSnipe.lua."):format(db.debug == false and "off" or "on", #db.debugLog))
+			Print(("Debug log is %s with %d lines. Type /reload to write it to WTF\\Account\\<account>\\SavedVariables\\PriceSnipe.lua."):format(not db.debug and "off" or "on", #db.debugLog))
 		end
 	else
 		Help()
