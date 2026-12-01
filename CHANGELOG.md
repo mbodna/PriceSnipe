@@ -1,6 +1,14 @@
 # Changelog
 
-Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
+Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
+
+## 2.0.1 - Auction House tab
+
+Major release with the changes since 1.2.1:
+
+- **PriceSnipe Auction House tab:** the main window is now a PriceSnipe tab on the Auction House (next to Buy/Sell/Auctions) instead of a separate window. Falls back to the separate window if the tab can't be added.
+- **Start/Stop button:** automatic searching only runs after you press Start, and is stopped each time the auction house opens. Stop cancels an unconfirmed purchase. Also `/snipe start` and `/snipe stop`.
+- **Static header:** the text at the top of the PriceSnipe tab no longer changes with every search; the item, price and prompts are shown in the Activity feed instead.
 
 ## 1.2.3
 
