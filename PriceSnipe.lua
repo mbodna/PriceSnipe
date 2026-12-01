@@ -154,9 +154,20 @@ status.text = status:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 status.text:SetPoint("TOPLEFT", 8, -6)
 status.text:SetPoint("BOTTOMRIGHT", status, "TOPRIGHT", -8, -46)
 status.text:SetJustifyH("LEFT")
--- Static header; progress (item, price, prompts) goes to the Activity feed.
-status.text:SetText("|cff33ff99PriceSnipe|r  Press Start to search automatically, then press your hotkey or Buy to buy.\n|cff808080Progress is shown in Activity below.|r")
 status:Hide()
+
+-- Header lists the tracked items and max prices; it only changes when the watch list does.
+-- Search progress and prompts go to the Activity feed.
+local function UpdateHeader()
+	local parts = {}
+	for _, itemID in ipairs(db and WatchList() or {}) do
+		parts[#parts + 1] = ("%s |cff808080(max|r %s|cff808080)|r"):format(ItemName(itemID), Money(db.items[itemID].price))
+	end
+	local watching = #parts > 0 and ("Searching for: " .. table.concat(parts, ", "))
+		or "No items tracked. Add one with /snipe add <item> <price>."
+	status.text:SetText("|cff33ff99PriceSnipe|r  " .. watching)
+end
+status:HookScript("OnShow", UpdateHeader)
 
 local function SetStatus(text)
 	if FeedLog then
@@ -1245,6 +1256,7 @@ local function ItemRow(index)
 			if price ~= entry.price then
 				entry.price = price
 				Print(("%s max price set to %s."):format(ItemName(row.itemID), Money(price)))
+				UpdateHeader()
 			end
 		else
 			Print("Invalid price. Examples: 25, 25c, 1s50c, 2g")
@@ -1531,6 +1543,7 @@ StopCapture()
 settings:HookScript("OnHide", StopCapture)
 
 function RefreshSettings()
+	UpdateHeader()
 	if not settings:IsShown() or not db then return end
 	local list = WatchList()
 	for _, row in ipairs(itemRows) do row:Hide() end
@@ -1553,7 +1566,8 @@ settings:SetScript("OnShow", RefreshSettings)
 -- Item names load asynchronously; show them once they arrive.
 settings:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 settings:RegisterEvent("UPDATE_BINDINGS")
-settings:SetScript("OnEvent", function(self)
+settings:SetScript("OnEvent", function(self, event)
+	if event == "GET_ITEM_INFO_RECEIVED" and status:IsShown() then UpdateHeader() end
 	if self:IsShown() then RefreshSettings() end
 end)
 
