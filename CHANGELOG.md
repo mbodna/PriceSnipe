@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.0.7
+
+- Unanswered searches are now re-sent after 0.5s instead of 1.5s, shortening the pause after a failed purchase.
+
 ## 2.0.6
 
 - Fixed a 10-second stall when the server silently ignores a search (seen after a failed purchase): unanswered searches are now re-sent every 1.5s.

@@ -15,7 +15,7 @@ BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
 -- Searches normally answer in ~0.1s; re-send one the server silently ignored.
-local SEARCH_RETRY = 1.5
+local SEARCH_RETRY = 0.5
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
