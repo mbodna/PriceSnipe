@@ -1,6 +1,16 @@
 # Changelog
 
-Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
+Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
+
+## 1.2.1 - Faster auto-refresh
+
+Minor release with the changes since 1.1.46:
+
+- **Faster auto-refresh:** the auction house is searched automatically every 0.6 seconds (was 5), and keeps refreshing while a match waits for your Buy press so the offer and match list stay current.
+- **Auto-refresh setting:** new Refresh (sec) box in the settings window (0.1-60 seconds, default 0.6; blank resets to the default).
+- **Hotkey only buys:** pressing the hotkey no longer refreshes the auction house; searching is fully automatic, including after a timeout or reset.
+- **Faster price quotes:** quotes are requested by your press (about 0.2s) instead of automatic requests that were never answered. Pressing while waiting re-sends the quote, and Buy works even while the auction house is busy.
+- **Debug log:** `/snipe debug [on | off | clear]` records the activity feed plus state changes, key presses and auction house events (off by default). `Export-DebugLog.ps1` in the addon folder writes it to a text file.
 
 ## 1.1.53
 - New Refresh (sec) setting in the settings window for the auto-refresh delay (0.1-60 seconds, default 0.6; blank resets to the default).
