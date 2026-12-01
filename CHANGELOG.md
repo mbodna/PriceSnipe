@@ -2,6 +2,11 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.0.3
+
+- Matching auctions and Activity are left-aligned in the PriceSnipe tab; Matching auctions now takes the left half.
+- New lowest-price line graph in the upper right: the cheapest listing of a tracked item over the last 10 minutes, with your max price as an orange line. Click it to switch items.
+
 ## 2.0.2
 
 - Matching auctions also shows the cheapest listing above your max price for each tracked item, in grey (for reference only; it is never bought and isn't counted in the listing totals).

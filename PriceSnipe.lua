@@ -352,16 +352,158 @@ end
 
 -- Main window lists: auctions meeting your criteria, and a live activity feed.
 
-local MATCH_COLUMNS = { 130, 95, 45, 110 }
+-- Matching auctions fill the left half; the price graph the right half.
+local MATCH_COLUMNS = { 110, 80, 35, 90 }
 local matchLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-matchLabel:SetPoint("TOPLEFT", 60, -50)
+matchLabel:SetPoint("TOPLEFT", 8, -50)
 matchLabel:SetText("Matching auctions")
 local matchList = CreateColumnList(status, MATCH_COLUMNS)
-matchList.scroll:SetPoint("TOPLEFT", 60, -68)
-matchList.scroll:SetPoint("TOPRIGHT", -28, -68)
+matchList.scroll:SetPoint("TOPLEFT", 8, -68)
+matchList.scroll:SetPoint("TOPRIGHT", status, "TOP", -28, -68)
 matchList.scroll:SetHeight(160)
 
 local function Grey(text) return "|cff808080" .. text .. "|r" end
+
+-- Lowest listing price over time (one tracked item at a time; click to switch).
+local GRAPH_WINDOW = 600 -- seconds shown
+local priceHistory = {}  -- itemID -> { { t = GetTime(), price = copper }, ... } (a point per price change)
+local graphItem
+
+local graphLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+graphLabel:SetPoint("TOPLEFT", status, "TOP", 8, -50)
+graphLabel:SetPoint("TOPRIGHT", -10, -50)
+graphLabel:SetJustifyH("LEFT")
+graphLabel:SetWordWrap(false)
+graphLabel:SetText("Lowest price")
+
+local plot = CreateFrame("Button", nil, status)
+plot:SetPoint("TOPLEFT", status, "TOP", 8, -68)
+plot:SetPoint("BOTTOMRIGHT", status, "TOPRIGHT", -10, -228)
+plot.bg = plot:CreateTexture(nil, "BACKGROUND")
+plot.bg:SetAllPoints()
+plot.bg:SetColorTexture(1, 1, 1, 0.05)
+plot.lines = {}
+local function PlotText(point, x, y)
+	local fs = plot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	fs:SetPoint(point, x, y)
+	return fs
+end
+plot.high = PlotText("TOPLEFT", 3, -2)
+plot.low = PlotText("BOTTOMLEFT", 3, 2)
+plot.span = PlotText("BOTTOMRIGHT", -3, 2)
+plot.empty = PlotText("CENTER", 0, 0)
+plot.maxText = plot:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+plot.maxText:SetTextColor(1, 0.5, 0.2)
+
+local function PlotLine(n, x1, y1, x2, y2, r, g, b, a, thickness)
+	local line = plot.lines[n] or plot:CreateLine(nil, "ARTWORK")
+	plot.lines[n] = line
+	line:SetThickness(thickness)
+	line:SetColorTexture(r, g, b, a)
+	line:SetStartPoint("BOTTOMLEFT", plot, x1, y1)
+	line:SetEndPoint("BOTTOMLEFT", plot, x2, y2)
+	line:Show()
+end
+
+local function RedrawGraph()
+	for _, line in ipairs(plot.lines) do line:Hide() end
+	plot.high:SetText("")
+	plot.low:SetText("")
+	plot.span:SetText("")
+	plot.maxText:Hide()
+	local watched = db and WatchList() or {}
+	if not (graphItem and db.items[graphItem]) then graphItem = watched[1] end
+	if not graphItem then
+		graphLabel:SetText("Lowest price")
+		plot.empty:SetText(Grey("No items tracked."))
+		return
+	end
+	graphLabel:SetText("Lowest price: " .. ItemName(graphItem) .. (#watched > 1 and Grey("  (click graph to switch)") or ""))
+	local hist = priceHistory[graphItem] or {}
+	local w, h = plot:GetWidth(), plot:GetHeight()
+	if #hist == 0 or w < 20 or h < 40 then
+		plot.empty:SetText(Grey("No searches yet. Press Start to search."))
+		return
+	end
+	plot.empty:SetText("")
+
+	local now = GetTime()
+	local start = math.max(hist[1].t, now - GRAPH_WINDOW)
+	local first = 1
+	for i = #hist, 1, -1 do
+		if hist[i].t <= start then first = i break end
+	end
+	local maxPrice = db.items[graphItem].price
+	local low, high = math.huge, 0
+	for i = first, #hist do
+		low, high = math.min(low, hist[i].price), math.max(high, hist[i].price)
+	end
+	-- The max price line is always in range so the two can be compared.
+	local lo, hi = math.min(low, maxPrice), math.max(high, maxPrice)
+	if hi == lo then hi, lo = hi + math.max(1, math.ceil(hi * 0.05)), math.max(0, lo - math.max(1, math.ceil(lo * 0.05))) end
+	local pad = (hi - lo) * 0.1
+	hi, lo = hi + pad, math.max(0, lo - pad)
+
+	local bottom, top = 14, h - 14
+	local span = math.max(now - start, 1)
+	local function X(t) return (math.max(t, start) - start) / span * w end
+	local function Y(price) return bottom + (price - lo) / (hi - lo) * (top - bottom) end
+
+	local n = 1
+	local maxY = Y(maxPrice)
+	PlotLine(n, 0, maxY, w, maxY, 1, 0.5, 0.2, 0.6, 1)
+	plot.maxText:ClearAllPoints()
+	plot.maxText:SetPoint("BOTTOMRIGHT", plot, "BOTTOMLEFT", w - 3, maxY + 1)
+	plot.maxText:SetText("max " .. Money(maxPrice))
+	plot.maxText:Show()
+	for i = first, #hist do
+		local y = Y(hist[i].price)
+		local nextPoint = hist[i + 1]
+		local x1, x2 = X(hist[i].t), nextPoint and X(nextPoint.t) or w
+		n = n + 1
+		PlotLine(n, x1, y, x2, y, 0.2, 1, 0.6, 1, 1.5)
+		if nextPoint then
+			n = n + 1
+			PlotLine(n, x2, y, x2, Y(nextPoint.price), 0.2, 1, 0.6, 1, 1.5)
+		end
+	end
+	plot.high:SetText("high " .. Money(high))
+	plot.low:SetText("low " .. Money(low))
+	plot.span:SetText(Grey(span < 60 and ("last %ds"):format(span) or ("last %d min"):format(math.floor(span / 60 + 0.5))))
+end
+
+-- Records the cheapest listing (not yours) from a search; a point is only added when it changes.
+local function RecordPrice(itemID, price)
+	if not price then return end
+	local hist = priceHistory[itemID] or {}
+	priceHistory[itemID] = hist
+	local now = GetTime()
+	local last = hist[#hist]
+	if not last or last.price ~= price then
+		table.insert(hist, { t = now, price = price })
+	end
+	-- Keep one point from before the window so the line starts at its left edge.
+	while hist[2] and hist[2].t < now - GRAPH_WINDOW do table.remove(hist, 1) end
+end
+
+plot:SetScript("OnSizeChanged", RedrawGraph)
+plot:SetScript("OnClick", function()
+	local watched = WatchList()
+	for i, itemID in ipairs(watched) do
+		if itemID == graphItem then
+			graphItem = watched[i % #watched + 1]
+			break
+		end
+	end
+	RedrawGraph()
+end)
+plot:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:SetText("Lowest price")
+	GameTooltip:AddLine("The cheapest listing (not yours) from each search over the last 10 minutes. The orange line is your max price. Click to show another tracked item.", 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+plot:SetScript("OnLeave", GameTooltip_Hide)
 
 function RefreshMatches()
 	matchList:Clear()
@@ -389,15 +531,16 @@ function RefreshMatches()
 	end
 	matchLabel:SetText(("Matching auctions  |cffffffff(%d listings, %d items)|r"):format(auctions, units))
 	matchList:Finish(true)
+	RedrawGraph()
 end
 
 local FEED_MAX = 200
 local feed = {}
 local feedLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-feedLabel:SetPoint("TOPLEFT", 60, -234)
+feedLabel:SetPoint("TOPLEFT", 8, -234)
 feedLabel:SetText("Activity")
 local feedList = CreateColumnList(status, { 50, 400 }, true)
-feedList.scroll:SetPoint("TOPLEFT", 60, -252)
+feedList.scroll:SetPoint("TOPLEFT", 8, -252)
 feedList.scroll:SetPoint("BOTTOMRIGHT", -28, 8)
 
 function FeedLog(text)
@@ -770,6 +913,7 @@ local function EvaluateCommodities(itemID)
 			break
 		end
 	end
+	RecordPrice(itemID, found[1] and found[1].price or aboveMax[itemID] and aboveMax[itemID].price)
 	matches[itemID] = found
 	RefreshMatches()
 	for i = 1, num do
@@ -836,6 +980,7 @@ local function EvaluateItems(itemKey)
 	table.sort(found, function(a, b) return a.buyout < b.buyout end)
 	local listed = {}
 	for i, bid in ipairs(found) do listed[i] = { price = bid.buyout, qty = bid.qty } end
+	RecordPrice(current.itemID, found[1] and found[1].buyout or above and above.price)
 	matches[current.itemID] = listed
 	RefreshMatches()
 
@@ -1203,7 +1348,7 @@ local HELP_TEXT = table.concat({
 	"8. After a purchase the same item is searched again right away, so the next press confirms the next purchase.",
 	"",
 	H .. "PriceSnipe tab|r",
-	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Activity is a live feed of searches, quotes, purchases and messages.",
+	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
 	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
