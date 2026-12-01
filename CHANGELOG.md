@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.0.6
+
+- Fixed a 10-second stall when the server silently ignores a search (seen after a failed purchase): unanswered searches are now re-sent every 1.5s.
+
 ## 2.0.5
 
 - Removed the Max % purchase limit (Settings column, Add item box and `/snipe add` option). Max Qty is the only quantity limit; saved percentages are dropped.

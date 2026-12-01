@@ -14,6 +14,8 @@ BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
+-- Searches normally answer in ~0.1s; re-send one the server silently ignored.
+local SEARCH_RETRY = 1.5
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
@@ -826,6 +828,20 @@ local function DoSearch()
 	C_AuctionHouse.SendSearchQuery(itemKey, PRICE_SORT, true)
 	searchSentAt = GetTime()
 	SetState("SEARCHING", ("Searching %s (max %s)..."):format(ItemName(itemID), Money(current.price)))
+
+	local token = stateToken
+	local function Retry()
+		C_Timer.After(SEARCH_RETRY, function()
+			if not ahOpen or not running or stateToken ~= token or state ~= "SEARCHING" then return end
+			if C_AuctionHouse.IsThrottledMessageSystemReady() then
+				DebugLog("RETRY", "No search results after " .. SEARCH_RETRY .. "s, re-sending.")
+				C_AuctionHouse.SendSearchQuery(itemKey, PRICE_SORT, true)
+				searchSentAt = GetTime()
+			end
+			Retry()
+		end)
+	end
+	Retry()
 end
 
 -- Search automatically, checking each tracked item at most once before
