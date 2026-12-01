@@ -1,0 +1,35 @@
+# PriceSnipe
+
+A World of Warcraft auction house addon that buys items at or below a max price you set (for example Linen Cloth at 25c each) with a hotkey, the Buy button, or `/snipe buy`.
+
+## Features
+
+- Track items with a max price, plus optional **Max Qty** (static) and **Max %** (of the cheapest listing) limits.
+- Searching and price quotes run automatically; normally **one press = one purchase** (Blizzard requires a key press or click to confirm).
+- Buys only the cheapest price point per purchase; proceeds if the price changes but stays within your max, cancels if it goes above.
+- Main window with a matching-auctions list and a live activity feed.
+- Order history grouped into trade sessions (one per auction house visit).
+- Settings window (drag an item onto the item field to add it), help window, configurable hotkey, and a minimap button.
+
+## Install
+
+Copy this folder into `World of Warcraft\<version>\Interface\AddOns\PriceSnipe` and `/reload`.
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `/snipe add <item> <price> [maxQty] [max%]` | Track an item (link, ID or "Exact Name"; price as 25, 25c, 1s50c, 2g), e.g. `/snipe add "Linen Cloth" 25c 200 50%` |
+| `/snipe remove <item>` | Stop tracking an item |
+| `/snipe list` | List tracked items |
+| `/snipe buy` | Same as the hotkey (usable in a macro) |
+| `/snipe reset` | Cancel the current step |
+| `/snipe history` | Open the order history (`/snipe history clear` erases it) |
+| `/snipe settings` | Open the settings window |
+| `/snipe minimap` | Show/hide the minimap button |
+
+Open the settings window and click **Help** for the full command list and buying logic.
+
+## Libraries
+
+Includes LibStub, CallbackHandler-1.0, LibDataBroker-1.1 and LibDBIcon-1.0 under their respective licenses.

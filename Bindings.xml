@@ -1,0 +1,5 @@
+<Bindings>
+	<Binding name="PRICESNIPE_STEP" header="PRICESNIPE" category="ADDONS">
+		PriceSnipe_Step()
+	</Binding>
+</Bindings>
