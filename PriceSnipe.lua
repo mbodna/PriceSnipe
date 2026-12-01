@@ -234,13 +234,17 @@ local COLUMN_GAP = 14
 
 -- A scrollable list whose rows are split into fixed-width columns. WoW fonts are
 -- proportional, so padding with spaces can't line the "|" separators up.
-local function CreateColumnList(parent, columns)
-	local list = { rows = {}, count = 0 }
+-- With wrap, the last column fills the row and wraps long text onto more lines.
+local function CreateColumnList(parent, columns, wrap)
+	local list = { rows = {}, count = 0, y = 0 }
 	local scroll = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
 	local content = CreateFrame("Frame", nil, scroll)
 	content:SetSize(1, 1)
 	scroll:SetScrollChild(content)
-	scroll:SetScript("OnSizeChanged", function(_, width) content:SetWidth(width) end)
+	scroll:SetScript("OnSizeChanged", function(_, width)
+		content:SetWidth(width)
+		if list.onResize then list.onResize() end
+	end)
 	list.scroll = scroll
 
 	function list:Row()
@@ -248,11 +252,8 @@ local function CreateColumnList(parent, columns)
 		local row = self.rows[self.count]
 		if not row then
 			row = CreateFrame("Button", nil, content)
-			row:SetHeight(ROW_HEIGHT)
 			row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
 			row:SetScript("OnClick", function(self) if self.onClick then self.onClick() end end)
-			row:SetPoint("TOPLEFT", 0, -(self.count - 1) * ROW_HEIGHT)
-			row:SetPoint("RIGHT")
 			row.header = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 			row.header:SetAllPoints()
 			row.header:SetJustifyH("LEFT")
@@ -261,21 +262,37 @@ local function CreateColumnList(parent, columns)
 			for i, width in ipairs(columns) do
 				if i > 1 then
 					local sep = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-					sep:SetPoint("LEFT", x + COLUMN_GAP / 2 - 2, 0)
+					if wrap then
+						sep:SetPoint("TOPLEFT", x + COLUMN_GAP / 2 - 2, -1)
+					else
+						sep:SetPoint("LEFT", x + COLUMN_GAP / 2 - 2, 0)
+					end
 					sep:SetText("||")
 					table.insert(row.seps, sep)
 					x = x + COLUMN_GAP
 				end
 				local cell = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-				cell:SetPoint("LEFT", x, 0)
 				cell:SetWidth(width)
 				cell:SetJustifyH("LEFT")
-				cell:SetWordWrap(false)
+				if wrap then
+					cell:SetPoint("TOPLEFT", x, -1)
+					cell:SetJustifyV("TOP")
+					cell:SetWordWrap(i == #columns)
+					cell.x = x
+				else
+					cell:SetPoint("LEFT", x, 0)
+					cell:SetWordWrap(false)
+				end
 				row.cells[i] = cell
 				x = x + width
 			end
 			self.rows[self.count] = row
 		end
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", 0, -self.y)
+		row:SetPoint("RIGHT")
+		row:SetHeight(ROW_HEIGHT)
+		self.y = self.y + ROW_HEIGHT
 		row.onClick = nil
 		row:EnableMouse(false)
 		row:Show()
@@ -298,6 +315,14 @@ local function CreateColumnList(parent, columns)
 			cell:Show()
 		end
 		for _, sep in ipairs(row.seps) do sep:Show() end
+		if wrap then
+			local last = row.cells[#row.cells]
+			local width = content:GetWidth() - last.x
+			if width > 50 then last:SetWidth(width) end
+			local height = math.max(ROW_HEIGHT, math.ceil(last:GetStringHeight()) + 2)
+			row:SetHeight(height)
+			self.y = self.y + height - ROW_HEIGHT
+		end
 		return row
 	end
 
@@ -310,11 +335,12 @@ local function CreateColumnList(parent, columns)
 	function list:Clear()
 		for _, row in ipairs(self.rows) do row:Hide() end
 		self.count = 0
+		self.y = 0
 	end
 
 	-- Size the content and scroll to the newest entries (the top when newest is first).
 	function list:Finish(newestFirst)
-		content:SetHeight(math.max(self.count * ROW_HEIGHT, 1))
+		content:SetHeight(math.max(self.y, 1))
 		C_Timer.After(0, function()
 			scroll:SetVerticalScroll(newestFirst and 0 or scroll:GetVerticalScrollRange())
 		end)
@@ -357,7 +383,7 @@ local feed = {}
 local feedLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 feedLabel:SetPoint("TOPLEFT", 60, -234)
 feedLabel:SetText("Activity")
-local feedList = CreateColumnList(status, { 50, 400 })
+local feedList = CreateColumnList(status, { 50, 400 }, true)
 feedList.scroll:SetPoint("TOPLEFT", 60, -252)
 feedList.scroll:SetPoint("BOTTOMRIGHT", -28, 8)
 
@@ -368,6 +394,10 @@ function FeedLog(text)
 	table.insert(feed, { time = date("%H:%M:%S"), text = text })
 	DebugLog("FEED", text)
 	while #feed > FEED_MAX do table.remove(feed, 1) end
+	feedList.onResize()
+end
+
+function feedList.onResize()
 	feedList:Clear()
 	for _, e in ipairs(feed) do
 		feedList:AddCells("|cff808080" .. e.time .. "|r", e.text)
@@ -677,7 +707,9 @@ local function NothingToBuy(reason)
 		DoSearch()
 		return
 	end
-	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %gs."):format(name, reason, RescanDelay()))
+	-- Not shown in Activity: auto-refresh repeats this every few tenths of a second.
+	DebugLog("NOTHING", ("%s: %s"):format(name, reason))
+	SetState("IDLE")
 end
 
 -- Quote requests only get an answer when sent from a key press (requests sent

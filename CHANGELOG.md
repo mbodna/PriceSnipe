@@ -2,6 +2,11 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.0.2
+
+- **Full Activity messages:** long Activity lines now wrap onto more lines instead of being cut off.
+- **Less Activity noise:** the "nothing at or below ... Nothing to buy" line is no longer added after every auto-refresh (it is still recorded in the debug log).
+
 ## 2.0.1 - Auction House tab
 
 Major release with the changes since 1.2.1:
