@@ -27,6 +27,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe history` | Open the order history (`/snipe history clear` erases it) |
 | `/snipe settings` | Open the settings window |
 | `/snipe minimap` | Show/hide the minimap button |
+| `/snipe debug [on | off | clear]` | Debug log of the activity feed, state changes, key presses and AH events. `/reload` saves it, then run `Export-DebugLog.ps1` in the PriceSnipe folder to write it to a text file |
 
 Open the settings window and click **Help** for the full command list and buying logic.
 

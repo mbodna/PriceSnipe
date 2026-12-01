@@ -2,6 +2,12 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.47 - Debug log
+
+- Debug log (on by default): the activity feed plus state changes, key presses and auction house events with timestamps, saved to SavedVariables on /reload or logout (last 5000 lines).
+- `/snipe debug [on | off | clear]`.
+- `Export-DebugLog.ps1` (in the addon folder) writes the saved log to a text file in the WoW folder.
+
 ## 1.1.46 - Optimized purchasing
 
 Minor release for the optimized purchasing behavior (builds 33-45):

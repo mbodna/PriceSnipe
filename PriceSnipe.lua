@@ -25,6 +25,27 @@ local pricingSince = 0
 local db
 local ahOpen = false
 local state = "IDLE"
+
+-- Debug log: the activity feed plus state changes, key presses and auction house
+-- events, saved to PriceSnipeDB.debugLog (written to disk on /reload or logout).
+local DEBUG_MAX = 5000
+local function DebugArg(v)
+	if type(v) == "table" then
+		if v.itemID then return "itemKey:" .. tostring(v.itemID) end
+		return "table"
+	end
+	return tostring(v)
+end
+local function DebugLog(kind, text)
+	if not db or db.debug == false then return end
+	local log = db.debugLog
+	log[#log + 1] = ("%s %10.3f [%s] %s"):format(date("%Y-%m-%d %H:%M:%S"), GetTime(), kind, text)
+	if #log > DEBUG_MAX + 500 then
+		local keep = {}
+		for i = #log - DEBUG_MAX + 1, #log do keep[#keep + 1] = log[i] end
+		db.debugLog = keep
+	end
+end
 local stateToken = 0
 local watchIndex = 1
 local current   -- { itemID, price, qty }
@@ -152,6 +173,7 @@ local function CancelPurchase()
 end
 
 local function SetState(newState, text)
+	DebugLog("STATE", state .. " -> " .. newState .. (text and (": " .. text) or ""))
 	state = newState
 	stateToken = stateToken + 1
 	if text then SetStatus(text) end
@@ -314,6 +336,7 @@ function FeedLog(text)
 	local last = feed[#feed]
 	if last and last.text == text then return end
 	table.insert(feed, { time = date("%H:%M:%S"), text = text })
+	DebugLog("FEED", text)
 	while #feed > FEED_MAX do table.remove(feed, 1) end
 	feedList:Clear()
 	for _, e in ipairs(feed) do
@@ -756,6 +779,7 @@ end
 
 function PriceSnipe_Step()
 	if not db then return end
+	DebugLog("PRESS", "state=" .. state)
 	if not ahOpen then
 		Print("Open the auction house first.")
 		return
@@ -801,6 +825,8 @@ function events.ADDON_LOADED(name)
 	db = PriceSnipeDB
 	db.items = db.items or {}
 	db.history = db.history or {}
+	db.debugLog = db.debugLog or {}
+	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (db.debug == false and "off" or "on"))
 	for _, entry in pairs(db.items) do
 		if type(entry.qty) == "string" then
 			entry.pct = ParsePct(entry.qty)
@@ -989,6 +1015,11 @@ function events.COMMODITY_PURCHASE_FAILED()
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
+	if db and db.debug ~= false then
+		local args = {}
+		for i = 1, select("#", ...) do args[i] = DebugArg((select(i, ...))) end
+		DebugLog("EVENT", event .. (#args > 0 and (" " .. table.concat(args, ", ")) or ""))
+	end
 	events[event](...)
 end)
 for event in pairs(events) do
@@ -1080,6 +1111,7 @@ local HELP_TEXT = table.concat({
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
 	"/snipe minimap  - show/hide the minimap button",
+	"/snipe debug [on | off | clear]  - debug log (on by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
 	H .. "Minimap button|r",
 	"Left-click: settings. Right-click: order history. Drag to move.",
@@ -1584,6 +1616,7 @@ local function Help()
 	print("  /snipe history clear  (erase the order history)")
 	print("  /snipe settings  (open the settings window)")
 	print("  /snipe minimap   (show/hide the minimap button)")
+	print("  /snipe debug [on | off | clear]  (debug log, saved to a file on /reload)")
 	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
 	print("Set the hotkey in /snipe settings or Options > Keybindings > AddOns > PriceSnipe.")
 end
@@ -1649,6 +1682,17 @@ SlashCmdList.PRICESNIPE = function(input)
 		settings:SetShown(not settings:IsShown())
 	elseif cmd == "minimap" then
 		ToggleMinimapButton()
+	elseif cmd == "debug" then
+		local arg = rest:lower()
+		if arg == "clear" then
+			db.debugLog = {}
+			Print("Debug log cleared.")
+		elseif arg == "on" or arg == "off" then
+			db.debug = (arg == "on")
+			Print("Debug log " .. arg .. ".")
+		else
+			Print(("Debug log is %s with %d lines. Type /reload to write it to WTF\\Account\\<account>\\SavedVariables\\PriceSnipe.lua."):format(db.debug == false and "off" or "on", #db.debugLog))
+		end
 	else
 		Help()
 	end
