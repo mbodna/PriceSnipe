@@ -1,0 +1,18 @@
+# Changelog
+
+Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
+
+## 1.0.46 - First release
+
+First public release. Adds a version number, shown in the Settings and Help window titles and in `/snipe help`.
+
+### Development history (builds 1-45)
+
+- **1-4: Core addon.** Hotkey-driven buying state machine on the modern `C_AuctionHouse` API, order history, cancelling when the price goes up, and WoW Forever support.
+- **5-13: Order history.** Each and total prices in the log, trade sessions (one per auction house visit) with per-item averages, column-aligned lists, and a session list that opens a per-session window.
+- **14-24: Settings and UI.** Settings window with tracked items, editable max price and quantity, a minimap button (LibDBIcon), and a hotkey setter.
+- **25-32: Buying and help.** Buys only the cheapest price point, Buy button on the main window, Help window, dragging an item onto the Add Item field, and a fix so the hotkey setter only captures after you click it.
+- **33-38: Faster buying.** Automatic searching, refreshing when the hotkey is pressed while waiting on the server, and continuing when the price changes but stays within your max.
+- **39-43: Limits and main window.** Max Qty as a static amount and/or a percentage of the cheapest listing, plus a matching-auctions list and a live activity feed on the main window.
+- **44: Fewer key presses.** Searching repeats automatically every 5 seconds while nothing qualifies, and the price quote is requested automatically, so normally one press = one purchase.
+- **45: Faster price quotes.** Re-sends quote requests that were dropped or are slow, uses late quotes instead of starting over, and logs quote timing to the activity feed.

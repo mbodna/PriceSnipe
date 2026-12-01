@@ -1,8 +1,8 @@
 ## Interface: 16001, 110207, 120000, 120001, 120005, 120100, 120105
 ## Title: PriceSnipe
 ## Notes: Buy auction house items at or below a price you set, one hotkey press at a time.
-## Author: You
-## Version: 1.0.0
+## Author: mbodna
+## Version: 1.0.46
 ## SavedVariables: PriceSnipeDB
 
 Libs\LibStub\LibStub.lua

@@ -6,6 +6,9 @@
 --   press -> confirm purchase (commodities) or buy the auction (other items)
 
 local ADDON_NAME = ...
+-- Version is MAJOR.MINOR.BUILD from the .toc; BUILD goes up by one for every change.
+local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+local VERSION = (GetMeta and GetMeta(ADDON_NAME, "Version")) or "?"
 
 BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
@@ -1042,7 +1045,7 @@ settings:Hide()
 tinsert(UISpecialFrames, "PriceSnipeSettings")
 settings.title = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 settings.title:SetPoint("TOP", 0, -5)
-settings.title:SetText("PriceSnipe - Settings")
+settings.title:SetText("PriceSnipe v" .. VERSION .. " - Settings")
 
 -- Help window ---------------------------------------------------------------------
 
@@ -1095,7 +1098,7 @@ helpFrame:Hide()
 tinsert(UISpecialFrames, "PriceSnipeHelp")
 helpFrame.title = helpFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 helpFrame.title:SetPoint("TOP", 0, -5)
-helpFrame.title:SetText("PriceSnipe - Help")
+helpFrame.title:SetText("PriceSnipe v" .. VERSION .. " - Help")
 
 local helpScroll = CreateFrame("ScrollFrame", nil, helpFrame, "UIPanelScrollFrameTemplate")
 helpScroll:SetPoint("TOPLEFT", 14, -32)
@@ -1581,7 +1584,7 @@ local function Help()
 	print("  /snipe history clear  (erase the order history)")
 	print("  /snipe settings  (open the settings window)")
 	print("  /snipe minimap   (show/hide the minimap button)")
-	print("Full help: click Help in /snipe settings.")
+	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
 	print("Set the hotkey in /snipe settings or Options > Keybindings > AddOns > PriceSnipe.")
 end
 

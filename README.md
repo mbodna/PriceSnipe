@@ -11,9 +11,13 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 - Order history grouped into trade sessions (one per auction house visit).
 - Settings window (drag an item onto the item field to add it), help window, configurable hotkey, and a minimap button.
 
+## Versioning
+
+Versions are `MAJOR.MINOR.BUILD` (set in `PriceSnipe.toc`). The build number goes up by one for every change. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Install
 
-Copy this folder into `World of Warcraft\<version>\Interface\AddOns\PriceSnipe` and `/reload`.
+Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/PriceSnipe/releases) and extract it into `World of Warcraft\<version>\Interface\AddOns\` (or copy this repo into `World of Warcraft\<version>\Interface\AddOns\PriceSnipe`), then `/reload`.
 
 ## Commands
 
