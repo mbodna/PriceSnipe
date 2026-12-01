@@ -62,6 +62,7 @@ local sessionID, sessionStart -- a trade session lasts from opening the AH until
 local frame = CreateFrame("Frame")
 local FeedLog        -- adds a line to the live activity feed on the main window
 local matches = {}   -- itemID -> auctions meeting that item's criteria, from its last search
+local aboveMax = {}  -- itemID -> cheapest listing above that item's max price, from its last search
 local RefreshMatches
 
 -- Utilities -----------------------------------------------------------------
@@ -360,19 +361,31 @@ matchList.scroll:SetPoint("TOPLEFT", 60, -68)
 matchList.scroll:SetPoint("TOPRIGHT", -28, -68)
 matchList.scroll:SetHeight(160)
 
+local function Grey(text) return "|cff808080" .. text .. "|r" end
+
 function RefreshMatches()
 	matchList:Clear()
 	local auctions, units = 0, 0
-	for _, itemID in ipairs(db and WatchList() or {}) do
-		for i, m in ipairs(matches[itemID] or {}) do
-			-- The cheapest listing is the one the next purchase takes from.
-			local each = i == 1 and ("|cff33ff99%s|r"):format(Money(m.price)) or Money(m.price)
-			matchList:AddCells(ItemName(itemID), each, tostring(m.qty), Money(m.price * m.qty))
+	local watched = db and WatchList() or {}
+	for _, itemID in ipairs(watched) do
+		for _, m in ipairs(matches[itemID] or {}) do
 			auctions, units = auctions + 1, units + m.qty
 		end
 	end
 	if auctions == 0 then
-		matchList:AddHeader("|cff808080No auctions at or below your max prices found yet.|r")
+		matchList:AddHeader(Grey("No auctions at or below your max prices found yet."))
+	end
+	for _, itemID in ipairs(watched) do
+		for i, m in ipairs(matches[itemID] or {}) do
+			-- The cheapest listing is the one the next purchase takes from.
+			local each = i == 1 and ("|cff33ff99%s|r"):format(Money(m.price)) or Money(m.price)
+			matchList:AddCells(ItemName(itemID), each, tostring(m.qty), Money(m.price * m.qty))
+		end
+		-- The cheapest listing above the max price, for reference (not bought).
+		local a = aboveMax[itemID]
+		if a then
+			matchList:AddCells(Grey(ItemName(itemID)), Grey(Money(a.price)), Grey(tostring(a.qty)), Grey(Money(a.price * a.qty)))
+		end
 	end
 	matchLabel:SetText(("Matching auctions  |cffffffff(%d listings, %d items)|r"):format(auctions, units))
 	matchList:Finish(true)
@@ -748,6 +761,15 @@ local function EvaluateCommodities(itemID)
 		local avail = r.quantity - (r.numOwnerItems or 0)
 		if avail > 0 then table.insert(found, { price = r.unitPrice, qty = avail }) end
 	end
+	aboveMax[itemID] = nil
+	for i = 1, num do
+		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
+		local avail = r and r.quantity - (r.numOwnerItems or 0) or 0
+		if r and r.unitPrice > current.price and avail > 0 then
+			aboveMax[itemID] = { price = r.unitPrice, qty = avail }
+			break
+		end
+	end
 	matches[itemID] = found
 	RefreshMatches()
 	for i = 1, num do
@@ -798,14 +820,19 @@ end
 
 local function EvaluateItems(itemKey)
 	local num = C_AuctionHouse.GetNumItemSearchResults(itemKey)
-	local found = {}
+	local found, above = {}, nil
 	for i = 1, num do
 		local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
 		-- buyoutAmount is already the per-item price for item search results.
-		if r and r.buyoutAmount and not r.containsOwnerItem and r.buyoutAmount <= current.price then
-			table.insert(found, { kind = "item", auctionID = r.auctionID, buyout = r.buyoutAmount, qty = r.quantity or 1, itemID = current.itemID })
+		if r and r.buyoutAmount and not r.containsOwnerItem then
+			if r.buyoutAmount <= current.price then
+				table.insert(found, { kind = "item", auctionID = r.auctionID, buyout = r.buyoutAmount, qty = r.quantity or 1, itemID = current.itemID })
+			elseif not above or r.buyoutAmount < above.price then
+				above = { price = r.buyoutAmount, qty = r.quantity or 1 }
+			end
 		end
 	end
+	aboveMax[current.itemID] = above
 	table.sort(found, function(a, b) return a.buyout < b.buyout end)
 	local listed = {}
 	for i, bid in ipairs(found) do listed[i] = { price = bid.buyout, qty = bid.qty } end
@@ -922,6 +949,7 @@ function events.AUCTION_HOUSE_SHOW()
 	db.sessionCount = (db.sessionCount or 0) + 1
 	sessionID, sessionStart = db.sessionCount, time()
 	wipe(matches)
+	wipe(aboveMax)
 	RefreshMatches()
 	running = false
 	if startButton then startButton:SetText("Start") end
@@ -1175,7 +1203,7 @@ local HELP_TEXT = table.concat({
 	"8. After a purchase the same item is searched again right away, so the next press confirms the next purchase.",
 	"",
 	H .. "PriceSnipe tab|r",
-	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from). Activity is a live feed of searches, quotes, purchases and messages.",
+	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
 	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
