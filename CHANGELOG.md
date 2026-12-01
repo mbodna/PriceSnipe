@@ -2,6 +2,12 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.49
+- Price quotes are now requested by your press instead of automatically. Debug logs showed automatic quote requests were never answered (about 4-5s wasted each time), while quotes from a press arrived in about 0.2s.
+- Pressing while waiting for a quote re-sends it immediately instead of being ignored.
+- Pressing Buy while the auction house is busy sends the quote request anyway instead of asking for another press.
+- Pressing while a search is already queued or in flight no longer restarts it (which delayed results).
+
 ## 1.1.48
 
 - Debug logging is now off by default; turn it on with `/snipe debug on`.

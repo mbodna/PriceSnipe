@@ -2,7 +2,7 @@
 -- Blizzard requires a hardware event (key press / click) to confirm a purchase,
 -- so everything else runs on its own and the hotkey is only needed to buy:
 --   search (automatic, and repeated every few seconds while nothing qualifies)
---   start purchase / price quote (automatic; falls back to a press if blocked)
+--   start purchase / price quote (press; the game only answers quotes sent from a press)
 --   press -> confirm purchase (commodities) or buy the auction (other items)
 
 local ADDON_NAME = ...
@@ -15,12 +15,11 @@ BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
 local RESCAN_DELAY = 5      -- seconds between automatic re-searches while nothing qualifies
-local QUOTE_FALLBACK = 2    -- seconds before a press may re-send a quote request
-local QUOTE_RETRY = 0.75     -- seconds between automatic quote re-sends
-local QUOTE_TRIES = 5        -- automatic quote sends before asking for a press
-local autoQuoteBlocked = false -- the client refused automatic quotes; use a press instead
-local autoQuoteMisses = 0      -- automatic quotes in a row that never arrived
+local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
+local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
+local SEARCH_GRACE = 2       -- a press waits on an in-flight search this long before re-sending
 local pricingSince = 0
+local searchSentAt = 0
 
 local db
 local ahOpen = false
@@ -604,6 +603,7 @@ local function DoSearch()
 
 	local itemKey = C_AuctionHouse.MakeItemKey(itemID)
 	C_AuctionHouse.SendSearchQuery(itemKey, PRICE_SORT, true)
+	searchSentAt = GetTime()
 	SetState("SEARCHING", ("Searching %s (max %s)..."):format(ItemName(itemID), Money(current.price)))
 end
 
@@ -631,53 +631,25 @@ local function NothingToBuy(reason)
 	end)
 end
 
--- Request the price quote without waiting for a press. If the client doesn't
--- allow that (no quote arrives), fall back to asking for a press.
-local function StartPurchase(auto)
+-- Quote requests only get an answer when sent from a key press (requests sent
+-- from timers or events were never answered), so this is only called from
+-- PriceSnipe_Step.
+local function StartPurchase()
 	C_AuctionHouse.StartCommoditiesPurchase(pending.itemID, pending.qty)
 	pending.quoteRequested = true
-	pending.autoQuote = auto
 	pending.quoteSentAt = pending.quoteSentAt or GetTime()
 	pricingSince = GetTime()
 	SetState("PRICING", "Requesting price quote...")
-end
-
--- Re-send the quote request every QUOTE_RETRY seconds until it arrives
--- (requests sent while the auction house is busy can be silently dropped).
-local function WatchQuote(found, buy, tries)
-	local token = stateToken
-	C_Timer.After(QUOTE_RETRY, function()
-		if stateToken ~= token or state ~= "PRICING" or pending ~= buy or buy.quotedAt then return end
-		if tries < QUOTE_TRIES then
-			if C_AuctionHouse.IsThrottledMessageSystemReady() then
-				FeedLog(("No quote yet, re-sending (%d)."):format(tries + 1))
-				StartPurchase(true)
-				WatchQuote(found, buy, tries + 1)
-			else
-				buy.resendWhenReady = true
-				WatchQuote(found, buy, tries)
-			end
-			return
+	local buy, token = pending, stateToken
+	C_Timer.After(QUOTE_WAIT, function()
+		if stateToken == token and state == "PRICING" and pending == buy and not buy.quotedAt then
+			SetStatus("No price quote yet, press hotkey to re-send.")
 		end
-		autoQuoteMisses = autoQuoteMisses + 1
-		if autoQuoteMisses >= 3 then autoQuoteBlocked = true end
-		SetState("READY_START", found .. "\nWaiting for price quote... press hotkey to request it again.")
 	end)
 end
 
-local function AutoStartPurchase(found)
-	if autoQuoteBlocked then
-		SetState("READY_START", found .. "\nPress hotkey to BUY.")
-		return
-	end
-	if not C_AuctionHouse.IsThrottledMessageSystemReady() then
-		-- Sent from AUCTION_HOUSE_THROTTLED_SYSTEM_READY.
-		SetState("READY_START", found .. "\nWaiting for the auction house to request a price quote...")
-		return
-	end
-	SetStatus(found)
-	StartPurchase(true)
-	WatchQuote(found, pending, 1)
+local function OfferPurchase(found)
+	SetState("READY_START", found .. "\nPress hotkey to BUY.")
 end
 
 local function EvaluateCommodities(itemID)
@@ -731,7 +703,7 @@ local function EvaluateCommodities(itemID)
 		return
 	end
 	pending = { kind = "commodity", itemID = itemID, qty = qty, total = total, expected = total, tiers = tiers }
-	AutoStartPurchase(("Found %d x %s at %s each (%s)."):format(
+	OfferPurchase(("Found %d x %s at %s each (%s)."):format(
 		qty, ItemName(itemID), Money(tiers[1].unitPrice), Money(total)))
 end
 
@@ -785,8 +757,9 @@ function PriceSnipe_Step()
 		return
 	end
 
-	-- The server silently drops purchase messages sent while throttled.
-	if (state == "READY_START" or state == "READY_CONFIRM" or state == "READY_BID")
+	-- Purchases sent while throttled are silently dropped. Quote requests are
+	-- sent anyway (a dropped one is re-sent by the next press).
+	if (state == "READY_CONFIRM" or state == "READY_BID")
 		and not C_AuctionHouse.IsThrottledMessageSystemReady() then
 		SetStatus("Auction house is busy, press hotkey again.")
 		return
@@ -797,9 +770,12 @@ function PriceSnipe_Step()
 	elseif state == "READY_START" then
 		StartPurchase()
 	elseif state == "PRICING" then
-		-- The quote is on its way. A press after the grace period re-sends the
-		-- request (keeping the purchase) instead of starting over.
-		if GetTime() - pricingSince >= QUOTE_FALLBACK then StartPurchase() end
+		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
+		-- (keeping the purchase) instead of starting over.
+		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
+	elseif state == "THROTTLED" or (state == "SEARCHING" and GetTime() - searchSentAt < SEARCH_GRACE) then
+		-- A search is already queued or on its way; re-sending would only delay it.
+		return
 	elseif state == "READY_CONFIRM" then
 		C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
 		confirmedCommodity = pending
@@ -852,21 +828,11 @@ end
 
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
 	if ahOpen and state == "THROTTLED" then DoSearch() end
-	if not ahOpen or not pending then return end
-	if state == "READY_START" and not autoQuoteBlocked and not pending.quoteRequested then
-		StartPurchase(true)
-		WatchQuote("Found " .. pending.qty .. " x " .. ItemName(pending.itemID) .. ".", pending, 1)
-	elseif state == "PRICING" and pending.resendWhenReady and not pending.quotedAt then
-		pending.resendWhenReady = nil
-		C_AuctionHouse.StartCommoditiesPurchase(pending.itemID, pending.qty)
-		FeedLog("Auction house ready, re-sent quote request.")
-	end
 end
 
 function events.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED()
 	if state == "PRICING" and pending and not pending.quotedAt then
-		FeedLog("Quote request was dropped by the server, re-sending when ready.")
-		pending.resendWhenReady = true
+		SetStatus("Quote request was dropped by the server, press hotkey to re-send.")
 	end
 end
 
@@ -914,7 +880,6 @@ function events.COMMODITY_PRICE_UPDATED(unitPrice, totalPrice)
 		FeedLog(("Price quote received after %.1fs."):format(GetTime() - pending.quoteSentAt))
 	end
 	pending.quotedAt = GetTime()
-	if pending.autoQuote then autoQuoteMisses = 0 end
 	local limit = pending.qty * current.price
 	if unitPrice > current.price or totalPrice > limit or totalPrice > GetMoney() then
 		CancelForPriceIncrease(("%s each, max is %s"):format(Money(unitPrice), Money(current.price)))
@@ -946,7 +911,7 @@ local function RequoteAfterPriceChange()
 		pending.quotedAt = nil
 		pending.quoteRequested = nil
 		pending.quoteSentAt = nil
-		AutoStartPurchase("Price changed, re-checking (buys only if still at or below your max).")
+		OfferPurchase("Price changed, re-checking (buys only if still at or below your max).")
 	else
 		AutoSearch("Price changed, refreshing.")
 	end
@@ -1083,13 +1048,13 @@ settings.title:SetText("PriceSnipe v" .. VERSION .. " - Settings")
 local H = "|cffffd100"
 local HELP_TEXT = table.concat({
 	H .. "What PriceSnipe does|r",
-	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching and the price quote happen automatically, so normally one press = one purchase. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
+	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
 	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 5 seconds while nothing qualifies, and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
-	"4. Buy Now (the price quote) is requested automatically as soon as something qualifies. If the game blocks that, a press is needed for it instead (remembered until /reload).",
+	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
 	"5. Press: confirm. If the price changed since the search but is still at or below your max price (and affordable), the purchase goes ahead at the new price. If it is above your max or more than you can afford, the purchase is cancelled and the item is searched again.",
 	"6. If a \"price has increased\" message or popup appears, the new quote is checked against your max price: within it, the purchase continues; otherwise it is cancelled.",
 	"7. Non-stackable items (gear etc.): the single cheapest auction at or below your max is bought per purchase.",

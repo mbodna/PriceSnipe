@@ -5,7 +5,7 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 ## Features
 
 - Track items with a max price, plus optional **Max Qty** (static) and **Max %** (of the cheapest listing) limits.
-- Searching and price quotes run automatically; normally **one press = one purchase** (Blizzard requires a key press or click to confirm).
+- Searching runs automatically; then one press requests the price quote and one press confirms (Blizzard only answers these from a key press or click).
 - Buys only the cheapest price point per purchase; proceeds if the price changes but stays within your max, cancels if it goes above.
 - Main window with a matching-auctions list and a live activity feed.
 - Order history grouped into trade sessions (one per auction house visit).
