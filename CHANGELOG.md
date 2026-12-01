@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 1.2.3
+
+- **Static header:** the text at the top of the PriceSnipe tab no longer changes with every search; the item, price and prompts are shown in the Activity feed instead.
+
 ## 1.2.2
 
 - **PriceSnipe Auction House tab:** the main window is now a PriceSnipe tab on the Auction House (next to Buy/Sell/Auctions) instead of a separate window. Falls back to the separate window if the tab can't be added.

@@ -154,10 +154,11 @@ status.text = status:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 status.text:SetPoint("TOPLEFT", 8, -6)
 status.text:SetPoint("BOTTOMRIGHT", status, "TOPRIGHT", -8, -46)
 status.text:SetJustifyH("LEFT")
+-- Static header; progress (item, price, prompts) goes to the Activity feed.
+status.text:SetText("|cff33ff99PriceSnipe|r  Press Start to search automatically, then press your hotkey or Buy to buy.\n|cff808080Progress is shown in Activity below.|r")
 status:Hide()
 
 local function SetStatus(text)
-	status.text:SetText("|cff33ff99PriceSnipe|r  " .. text)
 	if FeedLog then
 		-- Log the action itself, not the "Press hotkey..." prompt.
 		local line = strtrim((text:gsub("%s*Press [^\n]*", ""):gsub("\n", " ")))
