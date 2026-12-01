@@ -14,7 +14,7 @@ BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
-local DEFAULT_RESCAN = 0.6  -- default seconds between automatic re-searches (Auto-refresh setting)
+local DEFAULT_RESCAN = 0.5  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
 local pricingSince = 0
@@ -1133,7 +1133,7 @@ local HELP_TEXT = table.concat({
 	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the PriceSnipe tab, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic once you press Start on the PriceSnipe tab (it is stopped each time the auction house opens; Stop pauses it and cancels an unconfirmed purchase): right after Start, after every purchase or cancel, and every 0.6 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic once you press Start on the PriceSnipe tab (it is stopped each time the auction house opens; Stop pauses it and cancels an unconfirmed purchase): right after Start, after every purchase or cancel, and every 0.5 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
@@ -1146,7 +1146,7 @@ local HELP_TEXT = table.concat({
 	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey (which also works while another tab is shown). Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
-	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.6) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
+	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.5) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
 	"/snipe add <item> <price> [maxQty] [max%]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200 50%)",
