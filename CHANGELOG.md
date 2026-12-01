@@ -2,6 +2,15 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.46 - Optimized purchasing
+
+Minor release for the optimized purchasing behavior (builds 33-45):
+
+- One press = one purchase: searching, re-searching and price quotes happen automatically.
+- Faster price quotes: dropped or slow quote requests are re-sent automatically and late quotes are used instead of starting over.
+- Continues when the price changes but stays within your max; cancels if it rises above it.
+- Refreshes the listings when the hotkey is pressed while waiting on the server.
+
 ## 1.0.46 - First release
 
 First public release. Adds a version number, shown in the Settings and Help window titles and in `/snipe help`.
