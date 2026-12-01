@@ -14,7 +14,7 @@ BINDING_HEADER_PRICESNIPE = "PriceSnipe"
 BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
 
 local TIMEOUT = 10
-local RESCAN_DELAY = 0.6    -- seconds between automatic re-searches
+local DEFAULT_RESCAN = 0.6  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
 local pricingSince = 0
@@ -173,6 +173,10 @@ end
 
 local AutoSearch
 
+local function RescanDelay()
+	return db and db.rescanDelay or DEFAULT_RESCAN
+end
+
 local function SetState(newState, text)
 	DebugLog("STATE", state .. " -> " .. newState .. (text and (": " .. text) or ""))
 	state = newState
@@ -183,9 +187,9 @@ local function SetState(newState, text)
 		local token = stateToken
 		local function Rescan()
 			if not ahOpen or stateToken ~= token then return end
-			if #WatchList() > 0 then AutoSearch() else C_Timer.After(RESCAN_DELAY, Rescan) end
+			if #WatchList() > 0 then AutoSearch() else C_Timer.After(RescanDelay(), Rescan) end
 		end
-		C_Timer.After(RESCAN_DELAY, Rescan)
+		C_Timer.After(RescanDelay(), Rescan)
 	end
 	-- Waiting states fall back to IDLE if the server never answers.
 	if newState == "SEARCHING" or newState == "PRICING" or newState == "BUYING" or newState == "THROTTLED" then
@@ -594,11 +598,11 @@ end
 
 local PRICE_SORT = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
 
--- While a match waits for your press, keep re-searching it every RESCAN_DELAY
+-- While a match waits for your press, keep re-searching it every RescanDelay()
 -- so the offer stays current. The state stays READY_* so a press still buys.
 local function ScheduleRefresh()
 	local token = stateToken
-	C_Timer.After(RESCAN_DELAY, function()
+	C_Timer.After(RescanDelay(), function()
 		if not ahOpen or stateToken ~= token or not current or not pending then return end
 		if state ~= "READY_BID" and (state ~= "READY_START" or pending.quoteRequested) then return end
 		if C_AuctionHouse.IsThrottledMessageSystemReady() then
@@ -653,7 +657,7 @@ local function NothingToBuy(reason)
 		DoSearch()
 		return
 	end
-	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %gs."):format(name, reason, RESCAN_DELAY))
+	SetState("IDLE", ("%s: %s\nNothing to buy on any tracked item. Searching again in %gs."):format(name, reason, RescanDelay()))
 end
 
 -- Quote requests only get an answer when sent from a key press (requests sent
@@ -1077,7 +1081,7 @@ local HELP_TEXT = table.concat({
 	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, and every 0.6 seconds (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, and every 0.6 seconds by default (also while a match waits for your press, so it stays current). The hotkey never refreshes; it only buys. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",
@@ -1090,7 +1094,7 @@ local HELP_TEXT = table.concat({
 	"Shown while the auction house is open. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
-	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button and set the hotkey (click, press a key; Esc cancels, right-click clears).",
+	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.6) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
 	"/snipe add <item> <price> [maxQty] [max%]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200 50%)",
@@ -1585,6 +1589,34 @@ end)
 settings:HookScript("OnShow", function()
 	minimapCheck:SetChecked(not (db.minimap and db.minimap.hide))
 end)
+
+-- Auto-refresh delay in seconds (blank resets to the default).
+local refreshLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+refreshLabel:SetPoint("BOTTOMLEFT", 395, 60)
+refreshLabel:SetText("Refresh (sec):")
+local refreshBox = CreateInput(settings, 40)
+refreshBox:SetPoint("LEFT", refreshLabel, "RIGHT", 8, 0)
+refreshBox.revert = function(self) self:SetText(("%g"):format(RescanDelay())) end
+refreshBox.commit = function(self)
+	local text = strtrim(self:GetText())
+	local value = tonumber(text)
+	if text == "" then
+		db.rescanDelay = nil
+	elseif value and value >= 0.1 and value <= 60 then
+		db.rescanDelay = value ~= DEFAULT_RESCAN and value or nil
+	else
+		Print("Auto-refresh must be between 0.1 and 60 seconds.")
+	end
+	self.revert(self)
+end
+refreshBox:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:SetText("Auto-refresh")
+	GameTooltip:AddLine(("Seconds between automatic auction house searches (0.1-60, default %g). Blank resets to the default."):format(DEFAULT_RESCAN), 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+refreshBox:SetScript("OnLeave", GameTooltip_Hide)
+settings:HookScript("OnShow", function() refreshBox.revert(refreshBox) end)
 
 local function ToggleMinimapButton()
 	db.minimap.hide = not db.minimap.hide
