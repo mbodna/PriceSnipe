@@ -50,6 +50,7 @@ local watchIndex = 1
 local current   -- { itemID, price, qty }
 local ParseQty, ParsePct, QtyText -- Max Qty / Max % parsing and display
 local pending   -- purchase details for the current step
+local refreshing      -- itemID of a background re-search while a match is offered
 local bidQueue = {}    -- further auctions at or below max, bought one per press
 local NextBid
 local searchesLeft = 0 -- automatic searches left before waiting for another press
@@ -583,7 +584,25 @@ end
 
 local PRICE_SORT = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
 
+-- While a match waits for your press, keep re-searching it every RESCAN_DELAY
+-- so the offer stays current. The state stays READY_* so a press still buys.
+local function ScheduleRefresh()
+	local token = stateToken
+	C_Timer.After(RESCAN_DELAY, function()
+		if not ahOpen or stateToken ~= token or not current or not pending then return end
+		if state ~= "READY_BID" and (state ~= "READY_START" or pending.quoteRequested) then return end
+		if C_AuctionHouse.IsThrottledMessageSystemReady() then
+			C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(current.itemID), PRICE_SORT, true)
+			refreshing = current.itemID
+			searchSentAt = GetTime()
+		end
+		-- Superseded as soon as the results change the state.
+		ScheduleRefresh()
+	end)
+end
+
 local function DoSearch()
+	refreshing = nil
 	bidQueue = {}
 	local list = WatchList()
 	if #list == 0 then
@@ -650,6 +669,7 @@ end
 
 local function OfferPurchase(found)
 	SetState("READY_START", found .. "\nPress hotkey to BUY.")
+	ScheduleRefresh()
 end
 
 local function EvaluateCommodities(itemID)
@@ -711,6 +731,7 @@ function NextBid()
 	pending = table.remove(bidQueue, 1)
 	SetState("READY_BID", ("Found %d x %s for %s%s.\nPress hotkey to BUY."):format(pending.qty, ItemName(pending.itemID),
 		Money(pending.buyout), #bidQueue > 0 and (" (%d more queued)"):format(#bidQueue) or ""))
+	ScheduleRefresh()
 end
 
 local function EvaluateItems(itemKey)
@@ -845,13 +866,24 @@ function events.AUCTION_HOUSE_CLOSED()
 	status:Hide()
 end
 
+local function AcceptResults(itemID)
+	if not current or itemID ~= current.itemID then return false end
+	if state == "SEARCHING" then return true end
+	-- Background refresh of an offered match (ignored once you've pressed Buy).
+	if refreshing == itemID and (state == "READY_BID" or (state == "READY_START" and pending and not pending.quoteRequested)) then
+		refreshing = nil
+		return true
+	end
+	return false
+end
+
 function events.COMMODITY_SEARCH_RESULTS_UPDATED(itemID)
-	if state ~= "SEARCHING" or not current or itemID ~= current.itemID then return end
+	if not AcceptResults(itemID) then return end
 	EvaluateCommodities(itemID)
 end
 
 function events.ITEM_SEARCH_RESULTS_UPDATED(itemKey)
-	if state ~= "SEARCHING" or not current or not itemKey or itemKey.itemID ~= current.itemID then return end
+	if not itemKey or not AcceptResults(itemKey.itemID) then return end
 	EvaluateItems(itemKey)
 end
 
@@ -1051,7 +1083,7 @@ local HELP_TEXT = table.concat({
 	"PriceSnipe buys items on the auction house at or below a max price you set (for example Linen Cloth at 25c each). Each press of your hotkey (or the Buy button on the status bar, or /snipe buy) buys: searching happens automatically, then one press requests the price quote (Buy Now) and one more confirms it. Every purchase is saved to the order history, grouped into trade sessions (one per auction house visit).",
 	"",
 	H .. "Buying logic|r",
-	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 0.5 seconds while nothing qualifies, and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
+	"1. Searching is automatic: when the auction house opens, after every purchase or cancel, every 0.5 seconds (also while a match waits for your press, so it stays current), and when the hotkey is pressed while idle. Tracked items are checked in item ID order; if one has nothing to buy, the next is searched straight away. If the auction house is busy, the search waits and runs as soon as it is ready.",
 	"2. Only the cheapest listing is bought, and only if it is at or below your max price. Listings at a different price are never mixed into the same purchase; they are picked up by the next search.",
 	"3. The quantity is limited by the item's Max Qty (if set) and your gold. Max Qty is a fixed count (e.g. 200) and Max % is a percentage (e.g. 50) of the quantity listed at the cheapest price. If both are set, Max Qty is bought whenever at least that many are listed; otherwise Max % of what is listed is bought (at least 1). Your own auctions are skipped.",
 	"4. Press to request the price quote (Buy Now); it normally arrives in about 0.2s. If it does not, press again to re-send it.",

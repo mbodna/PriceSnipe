@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon; the first public release is build 46 because 45 development iterations came before it.
 
+## 1.1.51
+- Auto-refresh keeps running every 0.5 seconds while a match is waiting for your Buy press, so the offer and match list stay current. It stops once you press Buy and resumes after the purchase.
+
 ## 1.1.50
 - Auto-refresh while nothing qualifies is now every 0.5 seconds (was 5). If the auction house is busy, the search runs as soon as it is ready.
 
