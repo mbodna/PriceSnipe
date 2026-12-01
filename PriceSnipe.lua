@@ -125,10 +125,13 @@ local function ParseItem(input)
 	return nil, input
 end
 
-local function WatchList()
+-- Items being searched for (checked in Settings); includeIgnored adds unchecked ones too.
+local function WatchList(includeIgnored)
 	local list = {}
-	for itemID in pairs(db.items) do
-		list[#list + 1] = itemID
+	for itemID, entry in pairs(db.items) do
+		if includeIgnored or not entry.disabled then
+			list[#list + 1] = itemID
+		end
 	end
 	table.sort(list)
 	return list
@@ -165,6 +168,7 @@ local function UpdateHeader()
 		parts[#parts + 1] = ("%s |cff808080(max|r %s|cff808080)|r"):format(ItemName(itemID), Money(db.items[itemID].price))
 	end
 	local watching = #parts > 0 and ("Searching for: " .. table.concat(parts, ", "))
+		or (db and next(db.items) and "All items are unchecked. Check one in Settings to search for it.")
 		or "No items tracked. Add one with /snipe add <item> <price>."
 	status.text:SetText("|cff33ff99PriceSnipe|r  " .. watching)
 end
@@ -412,7 +416,7 @@ local function RedrawGraph()
 	plot.span:SetText("")
 	plot.maxText:Hide()
 	local watched = db and WatchList() or {}
-	if not (graphItem and db.items[graphItem]) then graphItem = watched[1] end
+	if not (graphItem and tContains(watched, graphItem)) then graphItem = watched[1] end
 	if not graphItem then
 		graphLabel:SetText("Lowest price")
 		plot.empty:SetText(Grey("No items tracked."))
@@ -822,7 +826,11 @@ local function DoSearch()
 	bidQueue = {}
 	local list = WatchList()
 	if #list == 0 then
-		Print("No items configured. Use /snipe add <item> <price>")
+		if next(db.items) then
+			Print("All items are unchecked. Check one in Settings to search for it.")
+		else
+			Print("No items configured. Use /snipe add <item> <price>")
+		end
 		return
 	end
 	if watchIndex > #list then watchIndex = 1 end
@@ -1351,7 +1359,7 @@ local HELP_TEXT = table.concat({
 	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages.",
 	"",
 	H .. "Settings window|r",
-	"Tracked items: edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
+	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price, Max Qty and Max % (purchase limits, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty / Max %. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
 	"/snipe add <item> <price> [maxQty] [max%]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200 50%)",
@@ -1443,9 +1451,29 @@ local function ItemRow(index)
 	row:SetPoint("TOPLEFT", 0, -(index - 1) * ITEM_ROW_HEIGHT)
 	row:SetPoint("RIGHT")
 
+	-- Checked = searched for; unchecked = kept in the list but ignored.
+	row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+	row.check:SetSize(22, 22)
+	row.check:SetPoint("LEFT", -2, 0)
+	row.check:SetScript("OnClick", function(box)
+		local entry = db.items[row.itemID]
+		if not entry then return end
+		entry.disabled = not box:GetChecked() or nil
+		Print(("%s %s."):format(ItemName(row.itemID), entry.disabled and "ignored" or "tracked"))
+		RefreshMatches()
+		RefreshSettings()
+	end)
+	row.check:SetScript("OnEnter", function(box)
+		GameTooltip:SetOwner(box, "ANCHOR_RIGHT")
+		GameTooltip:SetText("Track this item")
+		GameTooltip:AddLine("Checked: searched for and bought. Unchecked: ignored but kept in the list.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	row.check:SetScript("OnLeave", GameTooltip_Hide)
+
 	row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	row.name:SetPoint("LEFT", 2, 0)
-	row.name:SetWidth(SETTINGS_COLUMNS[1])
+	row.name:SetPoint("LEFT", 22, 0)
+	row.name:SetWidth(SETTINGS_COLUMNS[1] - 22)
 	row.name:SetJustifyH("LEFT")
 	row.name:SetWordWrap(false)
 
@@ -1750,13 +1778,14 @@ settings:HookScript("OnHide", StopCapture)
 function RefreshSettings()
 	UpdateHeader()
 	if not settings:IsShown() or not db then return end
-	local list = WatchList()
+	local list = WatchList(true)
 	for _, row in ipairs(itemRows) do row:Hide() end
 	for i, itemID in ipairs(list) do
 		local row = ItemRow(i)
 		local entry = db.items[itemID]
 		row.itemID = itemID
-		row.name:SetText(ItemName(itemID))
+		row.check:SetChecked(not entry.disabled)
+		row.name:SetText(entry.disabled and Grey(ItemName(itemID)) or ItemName(itemID))
 		if not row.price:HasFocus() then row.price:SetText(PriceText(entry.price)) end
 		if not row.qty:HasFocus() then row.qty:SetText(entry.qty or "") end
 		if not row.pct:HasFocus() then row.pct:SetText(entry.pct or "") end
@@ -1984,12 +2013,12 @@ SlashCmdList.PRICESNIPE = function(input)
 			Print("That item isn't on the list.")
 		end
 	elseif cmd == "list" then
-		local list = WatchList()
+		local list = WatchList(true)
 		if #list == 0 then Print("No items configured.") return end
 		for _, itemID in ipairs(list) do
 			local e = db.items[itemID]
-			print(("  %s (%d): %s%s"):format(ItemName(itemID), itemID, Money(e.price),
-				QtyText(e) ~= "" and ("  max " .. QtyText(e)) or ""))
+			print(("  %s (%d): %s%s%s"):format(ItemName(itemID), itemID, Money(e.price),
+				QtyText(e) ~= "" and ("  max " .. QtyText(e)) or "", e.disabled and "  (unchecked, ignored)" or ""))
 		end
 	elseif cmd == "history" or cmd == "log" then
 		if rest:lower() == "clear" then
