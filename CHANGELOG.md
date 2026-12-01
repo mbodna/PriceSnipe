@@ -2,6 +2,17 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.1.0 - Price graph and track checkboxes
+
+Minor release with the changes since 2.0.1:
+
+- **Price graph:** a line graph in the upper right of the PriceSnipe tab plots the cheapest listing of a tracked item over the last 10 minutes, with your max price as an orange line. Click it to switch items.
+- **Cheapest listing above max:** Matching auctions also shows the cheapest listing above your max price for each tracked item, in grey. It is for reference only, is never bought and isn't counted in the totals.
+- **New layout:** Matching auctions and Activity are left-aligned, and Matching auctions takes the left half of the tab.
+- **Track checkboxes:** each item in Settings has a checkbox. Unchecked items stay in the list but aren't searched, shown or graphed.
+- **Max % removed:** the Max % purchase limit is gone from Settings, the Add item box and `/snipe add`. Max Qty is the only quantity limit, and saved percentages are dropped.
+- **No more 10-second stalls:** if the server ignores a search (seen after a failed purchase), it is re-sent after 0.5s instead of waiting for the 10-second timeout.
+
 ## 2.0.7
 
 - Unanswered searches are now re-sent after 0.5s instead of 1.5s, shortening the pause after a failed purchase.
