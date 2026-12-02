@@ -19,6 +19,7 @@ local SEARCH_RETRY = 0.5
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
+local CONFIRM_WAIT = 2       -- seconds without a purchase result before allowing another confirm press
 local pricingSince = 0
 local searchSentAt = 0
 
@@ -1006,10 +1007,10 @@ function PriceSnipe_Step()
 		return
 	end
 
-	-- Purchases sent while throttled are silently dropped. Quote requests are
-	-- sent anyway (a dropped one is re-sent by the next press).
-	if (state == "READY_CONFIRM" or state == "READY_BID")
-		and not C_AuctionHouse.IsThrottledMessageSystemReady() then
+	-- Quote requests and confirms are sent even while the auction house is busy:
+	-- the client sends them as soon as it is ready (a dropped one is re-sent by
+	-- the next press). Auction bids still wait for the auction house.
+	if state == "READY_BID" and not C_AuctionHouse.IsThrottledMessageSystemReady() then
 		SetStatus("Auction house is busy, press hotkey again.")
 		return
 	end
@@ -1024,9 +1025,18 @@ function PriceSnipe_Step()
 		-- (keeping the purchase) instead of starting over.
 		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
 	elseif state == "READY_CONFIRM" then
+		if not C_AuctionHouse.IsThrottledMessageSystemReady() then
+			DebugLog("BUSY", "Confirm sent while the auction house is busy.")
+		end
 		C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
 		confirmedCommodity = pending
 		SetState("BUYING", "Confirming purchase...")
+		local buy, token = pending, stateToken
+		C_Timer.After(CONFIRM_WAIT, function()
+			if stateToken == token and state == "BUYING" and confirmedCommodity == buy then
+				SetState("READY_CONFIRM", "No answer to the confirm, press hotkey to send it again.")
+			end
+		end)
 	elseif state == "READY_BID" then
 		C_AuctionHouse.PlaceBid(pending.auctionID, pending.buyout)
 		pendingBids[pending.auctionID] = pending
@@ -1102,6 +1112,8 @@ end
 function events.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED()
 	if state == "PRICING" and pending and not pending.quotedAt then
 		SetStatus("Quote request was dropped by the server, press hotkey to re-send.")
+	elseif state == "BUYING" and confirmedCommodity and confirmedCommodity == pending then
+		SetState("READY_CONFIRM", "Confirm was dropped by the server, press hotkey to send it again.")
 	end
 end
 
@@ -1239,7 +1251,8 @@ function events.COMMODITY_PURCHASE_SUCCEEDED()
 		Print(("Bought %d x %s at %s each, %s total."):format(tier.qty, ItemName(bought.itemID), Money(tier.unitPrice), Money(cost)))
 		RecordPurchase(bought.itemID, tier.qty, cost)
 	end
-	if state == "BUYING" then AutoSearch() end
+	-- A late success can arrive after a dropped/unanswered confirm reopened READY_CONFIRM.
+	if state == "BUYING" or (state == "READY_CONFIRM" and pending == bought) then AutoSearch() end
 end
 
 function events.AUCTION_HOUSE_PURCHASE_COMPLETED(auctionID)
@@ -1254,8 +1267,9 @@ function events.AUCTION_HOUSE_PURCHASE_COMPLETED(auctionID)
 end
 
 function events.COMMODITY_PURCHASE_FAILED()
+	local reopened = state == "READY_CONFIRM" and confirmedCommodity and confirmedCommodity == pending
 	confirmedCommodity = nil
-	if state ~= "BUYING" then return end
+	if state ~= "BUYING" and not reopened then return end
 	AutoSearch("Purchase failed, refreshing.")
 end
 
