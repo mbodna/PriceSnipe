@@ -8,6 +8,7 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 - Searching runs automatically; then one press requests the price quote and one press confirms (Blizzard only answers these from a key press or click).
 - Buys only the cheapest price point per purchase; proceeds if the price changes but stays within your max, cancels if it goes above.
 - PriceSnipe tab in the Auction House window with Start/Stop (automatic searching only runs while started), a matching-auctions list and a live activity feed.
+- **Chumming**: list an item at a set price (default 1 per listing, every 30 seconds, up to a session max) to drive the average listing price down. Each due listing is posted by the next hotkey press that has nothing to buy.
 - Order history grouped into trade sessions (one per auction house visit).
 - Settings window (drag an item onto the item field to add it), help window, configurable hotkey, and a minimap button.
 
@@ -27,6 +28,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe start` / `/snipe stop` | Start/stop automatic searching (same as the Start/Stop button) |
 | `/snipe history` | Open the order history (`/snipe history clear` erases it) |
 | `/snipe settings` | Open the settings window |
+| `/snipe chum [on | off]` | Turn Chumming on/off, or show its status |
 | `/snipe minimap` | Show/hide the minimap button |
 | `/snipe debug [on | off | clear]` | Debug log of the activity feed, state changes, key presses and AH events. `/reload` saves it, then run `Export-DebugLog.ps1` in the PriceSnipe folder to write it to a text file |
 

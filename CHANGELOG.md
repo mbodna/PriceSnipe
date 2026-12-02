@@ -2,6 +2,14 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.1
+- New feature: **Chumming**. Lists an item at a price you choose every so often to drive the average listing price down.
+  - Settings > Chumming: Item, List Price (per item), Amount per listing (default 1), Session Max (items per auction house visit, default 10), Every (seconds between listings, default 30) and an Enabled checkbox.
+  - The game only allows posting from a key press, so a due listing is posted by the next hotkey press that has nothing to buy. Purchases always come first.
+  - Listings are 12 hours. Missing items, too little gold for the deposit and failed listings are reported in Activity.
+  - Chumming status is shown in the PriceSnipe tab header and the Settings window.
+  - New command: `/snipe chum [on | off]`.
+
 ## 2.1.2 - Fewer duplicate quote requests
 
 - A press while waiting for a price quote now re-sends the request only after 0.6s (was 0.3s). Quotes usually take about 0.45s, so the old delay sent duplicates that the server dropped and that slowed the confirm by about 0.1s. If the server reports the request was dropped, the next press re-sends it straight away.

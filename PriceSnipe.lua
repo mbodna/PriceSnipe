@@ -11,7 +11,7 @@ local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 local VERSION = (GetMeta and GetMeta(ADDON_NAME, "Version")) or "?"
 
 BINDING_HEADER_PRICESNIPE = "PriceSnipe"
-BINDING_NAME_PRICESNIPE_STEP = "Refresh / Buy / Confirm"
+BINDING_NAME_PRICESNIPE_STEP = "Buy / Confirm / Chum"
 
 local TIMEOUT = 10
 -- Searches normally answer in ~0.1s; re-send one the server silently ignored.
@@ -61,6 +61,14 @@ local pendingBids = {} -- auctionID -> pending, awaiting AUCTION_HOUSE_PURCHASE_
 local confirmedCommodity -- commodity purchase sent to the server, awaiting its result
 local MAX_HISTORY = 1000
 local sessionID, sessionStart -- a trade session lasts from opening the AH until closing it
+
+-- Chumming: list an item at a set price every so often to pull the going price down.
+local CHUM_DURATION = 1          -- 12 hour auctions
+local CHUM_DEFAULTS = { qty = 1, limit = 10, interval = 30 }
+local chumCount = 0              -- items listed by Chumming this auction house visit
+local chumLastPost               -- GetTime() of the last listing this visit
+local chumPending                -- listing sent, awaiting AUCTION_HOUSE_AUCTION_CREATED
+local chumWarnedAt = 0
 
 local frame = CreateFrame("Frame")
 local FeedLog        -- adds a line to the live activity feed on the main window
@@ -173,6 +181,11 @@ local function UpdateHeader()
 	local watching = #parts > 0 and ("Searching for: " .. table.concat(parts, ", "))
 		or (db and next(db.items) and "All items are unchecked. Check one in Settings to search for it.")
 		or "No items tracked. Add one with /snipe add <item> <price>."
+	local chum = db and db.chum
+	if chum and chum.enabled and chum.itemID and chum.price then
+		watching = watching .. ("   |cff808080Chumming:|r %s at %s |cff808080(%d/%d)|r"):format(
+			ItemName(chum.itemID), Money(chum.price), chumCount, chum.limit)
+	end
 	status.text:SetText("|cff33ff99PriceSnipe|r  " .. watching)
 end
 status:HookScript("OnShow", UpdateHeader)
@@ -999,11 +1012,112 @@ local function EvaluateItems(itemKey)
 	NextBid()
 end
 
+-- Chumming ------------------------------------------------------------------------
+-- Posting needs a key press like buying, so a due listing is posted by the next
+-- hotkey press that has no purchase to make (purchases always come first).
+
+local function ChumWaitLeft()
+	if not chumLastPost then return 0 end
+	return math.max(0, db.chum.interval - (GetTime() - chumLastPost))
+end
+
+-- Why Chumming can't list right now; nil when a listing is due.
+local function ChumBlocked()
+	local c = db.chum
+	if not c.enabled then return "off" end
+	if not c.itemID or not c.price then return "set an item and a list price" end
+	if chumCount >= c.limit then return "session limit reached" end
+	if chumPending then return "waiting for the last listing" end
+	local wait = ChumWaitLeft()
+	if wait > 0 then return ("next listing in %ds"):format(math.ceil(wait)) end
+end
+
+local function FindInBags(itemID)
+	for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS do
+		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+			if C_Container.GetContainerItemID(bag, slot) == itemID then
+				local info = C_Container.GetContainerItemInfo(bag, slot)
+				if not (info and info.isLocked) then
+					return ItemLocation:CreateFromBagAndSlot(bag, slot)
+				end
+			end
+		end
+	end
+end
+
+-- Announces in the feed when the next listing becomes due.
+local chumNoticeToken = 0
+local function ChumDueNotice()
+	chumNoticeToken = chumNoticeToken + 1
+	local token = chumNoticeToken
+	UpdateHeader()
+	if not ahOpen or not db.chum.enabled then return end
+	C_Timer.After(ChumWaitLeft() + 0.05, function()
+		if token ~= chumNoticeToken or not ahOpen or ChumBlocked() then return end
+		SetStatus(("Chumming: listing due, press hotkey to list %s at %s."):format(ItemName(db.chum.itemID), Money(db.chum.price)))
+	end)
+end
+
+local function ChumWarn(text)
+	DebugLog("CHUM", text)
+	if GetTime() - chumWarnedAt >= 10 then
+		chumWarnedAt = GetTime()
+		Print("Chumming: " .. text)
+	end
+end
+
+-- Posts the due listing; returns true if it was sent.
+local function PostChum()
+	local c = db.chum
+	local qty = math.min(c.qty, c.limit - chumCount)
+	local name = ItemName(c.itemID)
+	local count = (C_Item.GetItemCount or GetItemCount)(c.itemID)
+	if count < qty then return ChumWarn(("not enough %s in your bags to list %d."):format(name, qty)) end
+	local loc = FindInBags(c.itemID)
+	if not loc then return ChumWarn("no unlocked " .. name .. " in your bags.") end
+	local COMMODITY = Enum.ItemCommodityStatus and Enum.ItemCommodityStatus.Commodity or 2
+	local commodity = C_AuctionHouse.GetItemCommodityStatus(loc) == COMMODITY
+	local okDeposit, deposit = pcall(function()
+		if commodity then return C_AuctionHouse.CalculateCommodityDeposit(c.itemID, CHUM_DURATION, qty) end
+		return C_AuctionHouse.CalculateItemDeposit(loc, CHUM_DURATION, qty)
+	end)
+	if okDeposit and deposit and deposit > GetMoney() then
+		return ChumWarn("not enough gold for the " .. Money(deposit) .. " deposit.")
+	end
+	local ok, err
+	if commodity then
+		ok, err = pcall(C_AuctionHouse.PostCommodity, loc, CHUM_DURATION, qty, c.price)
+	else
+		ok, err = pcall(C_AuctionHouse.PostItem, loc, CHUM_DURATION, qty, nil, c.price)
+	end
+	if not ok then return ChumWarn("could not list " .. name .. " (" .. tostring(err) .. ").") end
+	chumCount = chumCount + qty
+	chumLastPost = GetTime()
+	local post = { itemID = c.itemID, qty = qty, price = c.price, at = GetTime() }
+	chumPending = post
+	SetStatus(("Chumming: listing %d x %s at %s each (%d/%d this visit%s)."):format(qty, name, Money(c.price),
+		chumCount, c.limit, okDeposit and deposit and (", deposit " .. Money(deposit)) or ""))
+	C_Timer.After(5, function()
+		if chumPending == post then
+			chumPending = nil
+			DebugLog("CHUM", "No confirmation for the listing.")
+			ChumDueNotice()
+		end
+	end)
+	ChumDueNotice()
+	return true
+end
+
 function PriceSnipe_Step()
 	if not db then return end
 	DebugLog("PRESS", "state=" .. state)
 	if not ahOpen then
 		Print("Open the auction house first.")
+		return
+	end
+
+	-- A due Chumming listing uses a press that has nothing to buy.
+	if (state == "IDLE" or state == "SEARCHING" or state == "THROTTLED") and not ChumBlocked() and PostChum() then
 		return
 	end
 
@@ -1083,6 +1197,10 @@ function events.ADDON_LOADED(name)
 	db.items = db.items or {}
 	db.history = db.history or {}
 	db.debugLog = db.debugLog or {}
+	db.chum = db.chum or {}
+	for key, value in pairs(CHUM_DEFAULTS) do
+		if not db.chum[key] then db.chum[key] = value end
+	end
 	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (not db.debug and "off" or "on"))
 	for _, entry in pairs(db.items) do
 		-- Percentage limits were removed; drop saved ones.
@@ -1101,8 +1219,10 @@ function events.AUCTION_HOUSE_SHOW()
 	RefreshMatches()
 	running = false
 	if startButton then startButton:SetText("Start") end
+	chumCount, chumLastPost, chumPending = 0, nil, nil
 	SetState("IDLE", STOPPED_TEXT)
 	if not AttachToAuctionHouse() then status:Show() end
+	ChumDueNotice()
 end
 
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
@@ -1123,8 +1243,18 @@ function events.AUCTION_HOUSE_CLOSED()
 		CancelPurchase()
 	end
 	ahOpen = false
+	chumPending = nil
+	ChumDueNotice()
 	SetState("IDLE")
 	status:Hide()
+end
+
+function events.AUCTION_HOUSE_AUCTION_CREATED()
+	local post = chumPending
+	if not post then return end
+	chumPending = nil
+	SetStatus(("Chumming: listed %d x %s at %s each."):format(post.qty, ItemName(post.itemID), Money(post.price)))
+	ChumDueNotice()
 end
 
 local function AcceptResults(itemID)
@@ -1218,7 +1348,18 @@ function events.UI_ERROR_MESSAGE(_, text)
 		if #bidQueue > 0 then NextBid() else AutoSearch() end
 		return
 	end
-	if InPurchase() and IsPriceIncreaseText(text) then RequoteAfterPriceChange() end
+	if InPurchase() and IsPriceIncreaseText(text) then
+		RequoteAfterPriceChange()
+		return
+	end
+	-- An error right after a Chumming post means the listing failed.
+	if chumPending and GetTime() - chumPending.at < 3 then
+		local post = chumPending
+		chumPending = nil
+		chumCount = math.max(0, chumCount - post.qty)
+		Print("Chumming: listing failed" .. (text and (" (" .. tostring(text) .. ")") or "") .. ".")
+		ChumDueNotice()
+	end
 end
 
 function events.CHAT_MSG_SYSTEM(text)
@@ -1324,7 +1465,7 @@ local function CreateInput(parent, width, numeric)
 end
 
 local settings = CreateFrame("Frame", "PriceSnipeSettings", UIParent, "BasicFrameTemplateWithInset")
-settings:SetSize(530, 400)
+settings:SetSize(530, 496)
 settings:SetPoint("CENTER")
 settings:SetFrameStrata("DIALOG")
 settings:SetMovable(true)
@@ -1361,6 +1502,9 @@ local HELP_TEXT = table.concat({
 	H .. "Settings window|r",
 	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price and Max Qty (purchase limit, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
+	H .. "Chumming|r",
+	"Lists an item at a price you choose every so often, to drive the average listing price down. In Settings > Chumming set the Item, the List Price (per item), the Amount per listing (default 1), the Session Max (most items listed per auction house visit, default 10) and Every (seconds between listings, default 30), then check Enabled. The game only allows posting from a key press, so when a listing is due (shown in Activity) the next hotkey press that has nothing to buy posts it; purchases always come first. Listings last 12 hours and need the items in your bags and gold for the deposit. The count starts over each time you open the auction house.",
+	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
 	"/snipe add <item> <price> [maxQty]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200)",
 	"/snipe remove <item>  - stop tracking an item",
@@ -1371,6 +1515,7 @@ local HELP_TEXT = table.concat({
 	"/snipe history  - open the order history",
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
+	"/snipe chum [on | off]  - turn Chumming on or off, or show its status",
 	"/snipe minimap  - show/hide the minimap button",
 	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
@@ -1430,7 +1575,7 @@ AddColumnTitles(settings, SETTINGS_COLUMNS, { "Item", "Max Price", "Max Qty" }, 
 local ITEM_ROW_HEIGHT = 24
 local itemScroll = CreateFrame("ScrollFrame", nil, settings, "UIPanelScrollFrameTemplate")
 itemScroll:SetPoint("TOPLEFT", 14, -70)
-itemScroll:SetPoint("BOTTOMRIGHT", -32, 170)
+itemScroll:SetPoint("BOTTOMRIGHT", -32, 266)
 local itemContent = CreateFrame("Frame", nil, itemScroll)
 itemContent:SetSize(1, 1)
 itemScroll:SetScrollChild(itemContent)
@@ -1530,11 +1675,11 @@ end
 -- Add item ---------------------------------------------------------------------
 
 local addLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-addLabel:SetPoint("BOTTOMLEFT", 14, 146)
+addLabel:SetPoint("BOTTOMLEFT", 14, 242)
 addLabel:SetText("Add item")
 
 local addItem = CreateInput(settings, SETTINGS_COLUMNS[1] - 8)
-addItem:SetPoint("BOTTOMLEFT", 20, 120)
+addItem:SetPoint("BOTTOMLEFT", 20, 216)
 local addPrice = CreateInput(settings, SETTINGS_COLUMNS[2] - 8)
 addPrice:SetPoint("LEFT", addItem, "RIGHT", COLUMN_GAP + 8, 0)
 local addQty = CreateInput(settings, SETTINGS_COLUMNS[3] - 8)
@@ -1551,40 +1696,50 @@ addHint:SetJustifyH("LEFT")
 addHint:SetText("Item: click here holding an item, shift-click an item, or type an ID or exact name.\n"
 	.. "Price examples: 25, 25c, 1s50c, 2g.  Max Qty (e.g. 200) is the most bought per purchase. Blank = no limit.")
 
--- Shift-clicking an item while the item box has focus puts its link there.
+-- Shift-clicking an item while an item box has focus puts its link there.
+local itemBoxes = { addItem }
 local function InsertItemLink(link)
-	if addItem:HasFocus() and type(link) == "string" and link:find("|Hitem:") then
-		addItem:SetText(link)
-		addItem:SetCursorPosition(#link)
-		return true
+	if type(link) ~= "string" or not link:find("|Hitem:") then return end
+	for _, box in ipairs(itemBoxes) do
+		if box:HasFocus() then
+			box:SetText(link)
+			box:SetCursorPosition(#link)
+			return true
+		end
 	end
 end
 if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", InsertItemLink) end
 
 -- Clicking (or dropping onto) the item box while holding an item on the cursor
 -- writes the item's name there and puts the item back.
-local function DropCursorItem()
+local function DropCursorItem(box)
 	local kind, itemID, link = GetCursorInfo()
 	if kind ~= "item" or not itemID then return end
 	local name = C_Item.GetItemInfo(itemID) or (link and link:match("%[(.-)%]"))
 	ClearCursor()
 	if not name then return end
-	addItem:SetText(name)
-	addItem:SetCursorPosition(#name)
-	addItem.droppedName, addItem.droppedID = name, itemID
+	box:SetText(name)
+	box:SetCursorPosition(#name)
+	box.droppedName, box.droppedID = name, itemID
+end
+
+-- Item from an item box: link, ID, exact name, or a dropped item.
+local function BoxItemID(box)
+	local text = strtrim(box:GetText())
+	local itemID = ParseItem(text)
+	if not itemID and box.droppedID and text == box.droppedName then
+		itemID = box.droppedID
+	end
+	if not itemID and text ~= "" then
+		itemID = C_Item.GetItemInfoInstant(text)
+	end
+	return itemID, text
 end
 addItem:HookScript("OnMouseDown", DropCursorItem)
 addItem:HookScript("OnReceiveDrag", DropCursorItem)
 
 local function AddFromInputs()
-	local text = strtrim(addItem:GetText())
-	local itemID = ParseItem(text)
-	if not itemID and addItem.droppedID and text == addItem.droppedName then
-		itemID = addItem.droppedID
-	end
-	if not itemID and text ~= "" then
-		itemID = C_Item.GetItemInfoInstant(text)
-	end
+	local itemID = BoxItemID(addItem)
 	if not itemID then
 		Print("Unknown item. Shift-click an item, use an itemID, or the exact item name.")
 		return
@@ -1612,6 +1767,161 @@ addQty:SetScript("OnEnterPressed", AddFromInputs)
 addItem:SetScript("OnTabPressed", function() addPrice:SetFocus() end)
 addPrice:SetScript("OnTabPressed", function() addQty:SetFocus() end)
 addQty:SetScript("OnTabPressed", function() addItem:SetFocus() end)
+
+-- Chumming settings -----------------------------------------------------------------
+
+local chumLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+chumLabel:SetPoint("BOTTOMLEFT", 14, 160)
+chumLabel:SetText("Chumming")
+
+local chumEnable = CreateFrame("CheckButton", nil, settings, "UICheckButtonTemplate")
+chumEnable:SetSize(22, 22)
+chumEnable:SetPoint("LEFT", chumLabel, "RIGHT", 8, 0)
+chumEnable.label = chumEnable:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+chumEnable.label:SetPoint("LEFT", chumEnable, "RIGHT", 2, 0)
+chumEnable.label:SetText("Enabled")
+chumEnable:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:SetText("Chumming")
+	GameTooltip:AddLine("Lists the item at your list price every interval to drive the average listing price down. A due listing is posted by the next hotkey press that has nothing to buy (purchases come first).", 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+chumEnable:SetScript("OnLeave", GameTooltip_Hide)
+
+local function ChumInput(width, title, numeric, x)
+	local box = CreateInput(settings, width, numeric)
+	box:SetPoint("BOTTOMLEFT", x, 112)
+	box.title = settings:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	box.title:SetPoint("BOTTOMLEFT", box, "TOPLEFT", -4, 2)
+	box.title:SetText(title)
+	return box
+end
+local chumItem = ChumInput(140, "Item", false, 20)
+local chumPrice = ChumInput(70, "List Price", false, 182)
+local chumQty = ChumInput(40, "Amount", true, 274)
+local chumLimit = ChumInput(50, "Session Max", true, 336)
+local chumInterval = ChumInput(50, "Every (sec)", false, 408)
+tinsert(itemBoxes, chumItem)
+chumItem:HookScript("OnMouseDown", DropCursorItem)
+chumItem:HookScript("OnReceiveDrag", DropCursorItem)
+
+local chumStatus = settings:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+chumStatus:SetPoint("BOTTOMLEFT", 14, 88)
+chumStatus:SetPoint("RIGHT", settings, "RIGHT", -14, 0)
+chumStatus:SetJustifyH("LEFT")
+
+local function UpdateChumStatus()
+	local c = db.chum
+	local text
+	if not c.enabled then
+		text = "Off. Check Enabled to list the item every interval."
+	elseif not ahOpen then
+		text = "Lists while the auction house is open."
+	else
+		text = ("Listed %d/%d this visit. %s."):format(chumCount, c.limit,
+			(ChumBlocked() or "Listing due, press hotkey"):gsub("^%l", string.upper))
+	end
+	chumStatus:SetText(text)
+end
+
+local function RefreshChum()
+	local c = db.chum
+	chumEnable:SetChecked(c.enabled or false)
+	if not chumItem:HasFocus() then chumItem:SetText(c.itemID and ItemName(c.itemID) or "") end
+	if not chumPrice:HasFocus() then chumPrice:SetText(c.price and PriceText(c.price) or "") end
+	if not chumQty:HasFocus() then chumQty:SetText(c.qty) end
+	if not chumLimit:HasFocus() then chumLimit:SetText(c.limit) end
+	if not chumInterval:HasFocus() then chumInterval:SetText(("%g"):format(c.interval)) end
+	UpdateChumStatus()
+end
+
+local function ChumChanged()
+	RefreshChum()
+	ChumDueNotice()
+end
+
+chumEnable:SetScript("OnClick", function(self)
+	db.chum.enabled = self:GetChecked() or nil
+	Print("Chumming " .. (db.chum.enabled and "on." or "off."))
+	ChumChanged()
+end)
+chumItem.revert = RefreshChum
+chumItem.commit = function(box)
+	local itemID, text = BoxItemID(box)
+	if text == "" then
+		db.chum.itemID = nil
+	elseif itemID then
+		if itemID ~= db.chum.itemID then
+			db.chum.itemID = itemID
+			Print("Chumming item set to " .. ItemName(itemID) .. ".")
+		end
+	elseif not (db.chum.itemID and text == ItemName(db.chum.itemID)) then
+		Print("Unknown item. Shift-click an item, use an itemID, or the exact item name.")
+	end
+	ChumChanged()
+end
+chumPrice.revert = RefreshChum
+chumPrice.commit = function(box)
+	local price = ParsePrice(box:GetText())
+	if price and price > 0 then
+		if price ~= db.chum.price then
+			db.chum.price = price
+			Print("Chumming list price set to " .. Money(price) .. " each.")
+		end
+	else
+		Print("Invalid price. Examples: 25, 25c, 1s50c, 2g")
+	end
+	ChumChanged()
+end
+local function ChumNumber(key, min, max, what)
+	return function(box)
+		local text = strtrim(box:GetText())
+		local value = tonumber(text)
+		if text == "" then
+			db.chum[key] = CHUM_DEFAULTS[key]
+		elseif value and value >= min and value <= max then
+			db.chum[key] = value
+		else
+			Print(("%s must be between %g and %g."):format(what, min, max))
+		end
+		ChumChanged()
+	end
+end
+chumQty.revert, chumQty.commit = RefreshChum, ChumNumber("qty", 1, 10000, "Amount per listing")
+chumLimit.revert, chumLimit.commit = RefreshChum, ChumNumber("limit", 1, 100000, "Session max")
+chumInterval.revert, chumInterval.commit = RefreshChum, ChumNumber("interval", 1, 3600, "Interval")
+
+local chumTabOrder = { chumItem, chumPrice, chumQty, chumLimit, chumInterval }
+for i, box in ipairs(chumTabOrder) do
+	box:SetScript("OnTabPressed", function() chumTabOrder[i % #chumTabOrder + 1]:SetFocus() end)
+end
+
+local CHUM_TIPS = {
+	[chumItem] = { "Item", "The item to list. Click here holding an item, shift-click an item, or type an ID or exact name." },
+	[chumPrice] = { "List Price", "Price per item, e.g. 25, 25c, 1s50c, 2g." },
+	[chumQty] = { "Amount", "Items per listing (default 1)." },
+	[chumLimit] = { "Session Max", "Most items listed per auction house visit (default 10)." },
+	[chumInterval] = { "Every (sec)", "Seconds between listings (default 30). Listings are 12 hours." },
+}
+for box, tip in pairs(CHUM_TIPS) do
+	box:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText(tip[1])
+		GameTooltip:AddLine(tip[2], 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	box:SetScript("OnLeave", GameTooltip_Hide)
+end
+
+settings:HookScript("OnShow", RefreshChum)
+local chumElapsed = 0
+chumStatus.ticker = CreateFrame("Frame", nil, settings)
+chumStatus.ticker:SetScript("OnUpdate", function(_, elapsed)
+	chumElapsed = chumElapsed + elapsed
+	if chumElapsed < 0.5 then return end
+	chumElapsed = 0
+	UpdateChumStatus()
+end)
 
 -- Actions ----------------------------------------------------------------------
 
@@ -1947,6 +2257,7 @@ local function Help()
 	print("  /snipe history        (open the order history window)")
 	print("  /snipe history clear  (erase the order history)")
 	print("  /snipe settings  (open the settings window)")
+	print("  /snipe chum [on | off]  (Chumming: list an item every interval)")
 	print("  /snipe minimap   (show/hide the minimap button)")
 	print("  /snipe debug [on | off | clear]  (debug log, saved to a file on /reload)")
 	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
@@ -2018,6 +2329,18 @@ SlashCmdList.PRICESNIPE = function(input)
 		settings:SetShown(not settings:IsShown())
 	elseif cmd == "minimap" then
 		ToggleMinimapButton()
+	elseif cmd == "chum" then
+		local arg = rest:lower()
+		if arg == "on" or arg == "off" then
+			db.chum.enabled = (arg == "on") or nil
+			Print("Chumming " .. arg .. ".")
+			ChumChanged()
+		else
+			local c = db.chum
+			Print(("Chumming is %s: %s at %s, %d per listing every %gs, %d/%d listed this visit."):format(
+				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
+				c.qty, c.interval, chumCount, c.limit))
+		end
 	elseif cmd == "debug" then
 		local arg = rest:lower()
 		if arg == "clear" then
