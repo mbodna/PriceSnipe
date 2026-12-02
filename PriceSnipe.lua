@@ -17,7 +17,7 @@ local TIMEOUT = 10
 -- Searches normally answer in ~0.1s; re-send one the server silently ignored.
 local SEARCH_RETRY = 0.5
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
-local QUOTE_RESEND = 0.3     -- a press re-sends an unanswered quote request after this
+local QUOTE_RESEND = 0.6     -- a press re-sends an unanswered quote request after this (sooner if dropped)
 local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
 local CONFIRM_WAIT = 2       -- seconds without a purchase result before allowing another confirm press
 local pricingSince = 0
@@ -1111,6 +1111,7 @@ end
 
 function events.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED()
 	if state == "PRICING" and pending and not pending.quotedAt then
+		pricingSince = 0
 		SetStatus("Quote request was dropped by the server, press hotkey to re-send.")
 	elseif state == "BUYING" and confirmedCommodity and confirmedCommodity == pending then
 		SetState("READY_CONFIRM", "Confirm was dropped by the server, press hotkey to send it again.")

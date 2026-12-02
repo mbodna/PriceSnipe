@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.1.2 - Fewer duplicate quote requests
+
+- A press while waiting for a price quote now re-sends the request only after 0.6s (was 0.3s). Quotes usually take about 0.45s, so the old delay sent duplicates that the server dropped and that slowed the confirm by about 0.1s. If the server reports the request was dropped, the next press re-sends it straight away.
+
 ## 2.1.1 - Faster confirm
 
 - **Confirm no longer waits for the auction house:** the log showed the confirm press was refused as "busy" for about 0.5s after every price quote (60 extra presses in one session), while other buyers took the listings. Confirm is now sent on the first press and the client sends it as soon as the auction house is ready.
