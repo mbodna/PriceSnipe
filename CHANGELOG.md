@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.2
+- Activity feed is color coded: green for purchases and Chumming listings made, red for failed or cancelled trades and listings, orange for retries and price changes, blue for buying in progress, gold for Chumming notices, grey for searching.
+
 ## 2.2.1
 - New feature: **Chumming**. Lists an item at a price you choose every so often to drive the average listing price down.
   - Settings > Chumming: Item, List Price (per item), Amount per listing (default 1), Session Max (items per auction house visit, default 10), Every (seconds between listings, default 30) and an Enabled checkbox.
