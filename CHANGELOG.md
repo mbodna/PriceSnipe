@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.3
+- Chumming listings made are now purple in Activity, so they stand apart from purchases (green).
+
 ## 2.2.2
 - Activity feed is color coded: green for purchases and Chumming listings made, red for failed or cancelled trades and listings, orange for retries and price changes, blue for buying in progress, gold for Chumming notices, grey for searching.
 

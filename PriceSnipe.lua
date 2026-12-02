@@ -566,7 +566,8 @@ feedList.scroll:SetPoint("BOTTOMRIGHT", -28, 8)
 -- Activity colors, checked in order; the first matching pattern wins.
 local FEED_COLORS = {
 	{ "ff4040", { "fail", "cancel", "could not", "timed out", "not enough", "no unlocked", "above your max" } }, -- failed
-	{ "40ff40", { "^bought ", "^chumming: listed " } },                                                  -- succeeded
+	{ "40ff40", { "^bought " } },                                                                        -- purchase made
+	{ "cc80ff", { "^chumming: listed " } },                                                              -- chumming listing made
 	{ "ff9933", { "dropped", "no answer", "no price quote", "busy", "price rose", "price changed", "no longer available" } }, -- retry/warning
 	{ "ffd100", { "^chumming" } },                                                                       -- chumming
 	{ "66ccff", { "^found ", "confirm", "purchase sent", "quote" } },                                   -- buying in progress
@@ -1516,7 +1517,7 @@ local HELP_TEXT = table.concat({
 	"8. After a purchase the same item is searched again right away, so the next press confirms the next purchase.",
 	"",
 	H .. "PriceSnipe tab|r",
-	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages, color coded: |cff40ff40green|r purchases and listings made, |cffff4040red|r failed or cancelled, |cffff9933orange|r retries and price changes, |cff66ccffblue|r buying in progress, |cffffd100gold|r Chumming, |cffa0a0a0grey|r searching.",
+	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages, color coded: |cff40ff40green|r purchases made, |cffcc80ffpurple|r Chumming listings made, |cffff4040red|r failed or cancelled, |cffff9933orange|r retries and price changes, |cff66ccffblue|r buying in progress, |cffffd100gold|r Chumming, |cffa0a0a0grey|r searching.",
 	"",
 	H .. "Settings window|r",
 	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price and Max Qty (purchase limit, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
