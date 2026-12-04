@@ -2,6 +2,11 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.5
+
+- Activity now fills the left half of the bottom of the window, like Matching auctions.
+- New Trade session panel in the bottom right: start time and duration, purchases (orders and items), gold spent and average price, missed trades (quotes above your max and failed confirms), win rate, Chumming listings, and average price paid per item. Updates live.
+
 ## 2.2.4
 
 - After a failed purchase, the refresh search now waits for the auction house to be ready (~0.1s) instead of being dropped and retried 0.5s later, finding the next listing ~0.4s sooner.

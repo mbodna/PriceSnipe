@@ -574,7 +574,7 @@ feedLabel:SetPoint("TOPLEFT", 8, -234)
 feedLabel:SetText("Activity")
 local feedList = CreateColumnList(status, { 50, 400 }, true)
 feedList.scroll:SetPoint("TOPLEFT", 8, -252)
-feedList.scroll:SetPoint("BOTTOMRIGHT", -28, 8)
+feedList.scroll:SetPoint("BOTTOMRIGHT", status, "BOTTOM", -28, 8)
 
 -- Activity colors, checked in order; the first matching pattern wins.
 local FEED_COLORS = {
@@ -613,6 +613,74 @@ function feedList.onResize()
 	end
 	feedList:Finish(false)
 end
+
+-- Current trade session stats fill the bottom right, next to Activity.
+local sessionStats = { aboveMax = 0, failed = 0 }
+local statsLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+statsLabel:SetPoint("TOPLEFT", status, "TOP", 8, -234)
+statsLabel:SetText("Trade session")
+local statsScroll = CreateFrame("ScrollFrame", nil, status, "UIPanelScrollFrameTemplate")
+statsScroll:SetPoint("TOPLEFT", status, "TOP", 8, -252)
+statsScroll:SetPoint("BOTTOMRIGHT", -28, 8)
+local statsContent = CreateFrame("Frame", nil, statsScroll)
+statsContent:SetSize(1, 1)
+statsScroll:SetScrollChild(statsContent)
+local statsText = statsContent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+statsText:SetPoint("TOPLEFT", 0, -1)
+statsText:SetJustifyH("LEFT")
+statsText:SetJustifyV("TOP")
+statsText:SetSpacing(3)
+
+local function RefreshStats()
+	local width = statsScroll:GetWidth()
+	if width and width > 50 then
+		statsContent:SetWidth(width)
+		statsText:SetWidth(width)
+	end
+	if not db or not sessionID then
+		statsLabel:SetText("Trade session")
+		statsText:SetText(Grey("Open the auction house to start a trade session."))
+		statsContent:SetHeight(math.max(statsText:GetStringHeight() + 2, 1))
+		return
+	end
+	local orders, units, spent = 0, 0, 0
+	local byItem, itemOrder = {}, {}
+	for _, o in ipairs(db.history) do
+		if o.session == sessionID then
+			orders, units, spent = orders + 1, units + o.qty, spent + o.total
+			local it = byItem[o.itemID]
+			if not it then
+				it = { name = o.name, qty = 0, total = 0 }
+				byItem[o.itemID] = it
+				table.insert(itemOrder, o.itemID)
+			end
+			it.qty, it.total = it.qty + o.qty, it.total + o.total
+		end
+	end
+	local elapsed = time() - (sessionStart or time())
+	local lost = sessionStats.aboveMax + sessionStats.failed
+	local Y = function(text) return "|cffffd100" .. text .. "|r " end
+	local lines = {
+		Y("Started:") .. date("%H:%M:%S", sessionStart) .. Grey(("  (%d:%02d:%02d ago)"):format(
+			math.floor(elapsed / 3600), math.floor(elapsed / 60) % 60, elapsed % 60)),
+		Y("Purchases:") .. ("|cff40ff40%d orders, %d items|r"):format(orders, units),
+		Y("Spent:") .. Money(spent) .. (units > 0 and Grey("  (avg " .. Money(math.floor(spent / units)) .. " each)") or ""),
+		Y("Missed:") .. ("|cffff4040%d|r"):format(lost) .. Grey(("  (%d above max, %d failed confirms)"):format(sessionStats.aboveMax, sessionStats.failed)),
+		Y("Win rate:") .. (orders + lost > 0 and ("%d%%"):format(math.floor(orders * 100 / (orders + lost) + 0.5)) or Grey("-")),
+		Y("Chumming:") .. ("|cffcc80ff%d listed|r"):format(chumCount),
+	}
+	for _, itemID in ipairs(itemOrder) do
+		local it = byItem[itemID]
+		table.insert(lines, ("  %s: %d x avg %s"):format(it.name or ItemName(itemID), it.qty, Money(math.floor(it.total / math.max(it.qty, 1)))))
+	end
+	statsLabel:SetText("Trade session  |cffffffff#" .. sessionID .. "|r")
+	statsText:SetText(table.concat(lines, "\n"))
+	statsContent:SetHeight(math.max(statsText:GetStringHeight() + 2, 1))
+end
+statsScroll:SetScript("OnSizeChanged", RefreshStats)
+C_Timer.NewTicker(1, function()
+	if ahOpen and status:IsVisible() then RefreshStats() end
+end)
 
 local history = CreateFrame("Frame", "PriceSnipeHistory", UIParent, "BasicFrameTemplateWithInset")
 history:SetSize(580, 240)
@@ -807,6 +875,7 @@ local function RecordPurchase(itemID, qty, total)
 		table.remove(db.history, 1)
 	end
 	RefreshHistory()
+	RefreshStats()
 end
 
 local historyButton = CreateFrame("Button", nil, status, "UIPanelButtonTemplate")
@@ -1138,6 +1207,7 @@ local function PostChum()
 	end
 	if not ok then return ChumWarn("could not list " .. name .. " (" .. tostring(err) .. ").") end
 	chumCount = chumCount + qty
+	RefreshStats()
 	chumLastPost = GetTime()
 	local post = { itemID = c.itemID, qty = qty, price = c.price, at = GetTime() }
 	chumPending = post
@@ -1266,6 +1336,8 @@ function events.AUCTION_HOUSE_SHOW()
 	running = false
 	if startButton then startButton:SetText("Start") end
 	chumCount, chumLastPost, chumPending = 0, nil, nil
+	sessionStats.aboveMax, sessionStats.failed = 0, 0
+	RefreshStats()
 	SetState("IDLE", STOPPED_TEXT)
 	if not AttachToAuctionHouse() then status:Show() end
 	ChumDueNotice()
@@ -1332,6 +1404,8 @@ end
 
 local function CancelForPriceIncrease(detail)
 	CancelPurchase()
+	sessionStats.aboveMax = sessionStats.aboveMax + 1
+	RefreshStats()
 	Print("Price went above your max" .. (detail and (" (" .. detail .. ")") or "") .. ", purchase cancelled.")
 	AutoSearch()
 end
@@ -1464,6 +1538,8 @@ function events.COMMODITY_PURCHASE_FAILED()
 	local reopened = state == "READY_CONFIRM" and confirmedCommodity and confirmedCommodity == pending
 	confirmedCommodity = nil
 	if state ~= "BUYING" and not reopened then return end
+	sessionStats.failed = sessionStats.failed + 1
+	RefreshStats()
 	SearchWhenReady("Purchase failed, refreshing.")
 end
 
@@ -1549,7 +1625,7 @@ local HELP_TEXT = table.concat({
 	"8. After a purchase the same item is searched again right away, so the next press confirms the next purchase.",
 	"",
 	H .. "PriceSnipe tab|r",
-	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity is a live feed of searches, quotes, purchases and messages, color coded: |cff40ff40green|r purchases made, |cffcc80ffpurple|r Chumming listings made, |cffff4040red|r failed or cancelled, |cffff9933orange|r retries and price changes, |cff66ccffblue|r buying in progress, |cffffd100gold|r Chumming, |cffa0a0a0grey|r searching.",
+	"A PriceSnipe tab at the bottom of the Auction House window, next to Buy/Sell/Auctions. Start/Stop turns automatic searching on and off; Buy is the same as the hotkey. Switching to another tab stops searching. Matching auctions lists every listing at or below your max price for each tracked item (from its latest search; the green price is the one the next purchase takes from), plus the cheapest listing above your max price in grey for reference (never bought). Next to it, a line graph plots the lowest listed price of a tracked item over the last 10 minutes, with your max price as an orange line (click the graph to switch items). Activity (bottom left) is a live feed of searches, quotes, purchases and messages, color coded: |cff40ff40green|r purchases made, |cffcc80ffpurple|r Chumming listings made, |cffff4040red|r failed or cancelled, |cffff9933orange|r retries and price changes, |cff66ccffblue|r buying in progress, |cffffd100gold|r Chumming, |cffa0a0a0grey|r searching. Trade session (bottom right) shows stats for this auction house visit: purchases, gold spent and average price, missed trades (quotes above your max and failed confirms), win rate, Chumming listings, and the average price paid per item.",
 	"",
 	H .. "Settings window|r",
 	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price and Max Qty (purchase limit, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
