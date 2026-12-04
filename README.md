@@ -14,7 +14,7 @@ A World of Warcraft auction house addon that buys items at or below a max price 
 
 ## Install
 
-Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/PriceSnipe/releases) and extract it into `World of Warcraft\<version>\Interface\AddOns\` (or copy this repo into `World of Warcraft\<version>\Interface\AddOns\PriceSnipe`), then `/reload`.
+Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/PriceSnipe/releases) and extract it into `World of Warcraft\<version>\Interface\AddOns\` (or copy this repo into `World of Warcraft\<version>\Interface\AddOns\PriceSnipe`).
 
 ## Commands
 
