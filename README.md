@@ -25,7 +25,8 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe list` | List tracked items |
 | `/snipe buy` | Same as the hotkey (usable in a macro) |
 | `/snipe reset` | Cancel the current step |
-| `/snipe start` / `/snipe stop` | Start/stop automatic searching (same as the Start/Stop button) |
+| `/snipe start` | Start automatic searching (same as the Start button) |
+| `/snipe stop` | Stop automatic searching (same as the Stop button) |
 | `/snipe history` | Open the order history (`/snipe history clear` erases it) |
 | `/snipe settings` | Open the settings window |
 | `/snipe chum [on \| off]` | Turn Chumming on/off, or show its status |
