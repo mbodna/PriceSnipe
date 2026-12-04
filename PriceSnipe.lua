@@ -1313,6 +1313,10 @@ function events.ADDON_LOADED(name)
 	db.items = db.items or {}
 	db.history = db.history or {}
 	db.debugLog = db.debugLog or {}
+	-- 2.2.5: the debug log is off by default; turn off any earlier saved setting once.
+	if not db.debugDefaultOff then
+		db.debug, db.debugDefaultOff = nil, true
+	end
 	db.chum = db.chum or {}
 	for key, value in pairs(CHUM_DEFAULTS) do
 		if not db.chum[key] then db.chum[key] = value end
