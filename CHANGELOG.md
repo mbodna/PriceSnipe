@@ -2,6 +2,12 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.4
+
+- After a failed purchase, the refresh search now waits for the auction house to be ready (~0.1s) instead of being dropped and retried 0.5s later, finding the next listing ~0.4s sooner.
+- Automatic re-searches now fire the moment the auction house is ready once the Auto-refresh delay (measured from the last search) has passed, removing ~0.15s from every search cycle.
+- Debug log keeps 20,000 lines (about 40 minutes of busy trading) instead of 5,000.
+
 ## 2.2.3
 - Chumming listings made are now purple in Activity, so they stand apart from purchases (green).
 

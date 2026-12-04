@@ -29,7 +29,7 @@ local state = "IDLE"
 
 -- Debug log: the activity feed plus state changes, key presses and auction house
 -- events, saved to PriceSnipeDB.debugLog (written to disk on /reload or logout).
-local DEBUG_MAX = 5000
+local DEBUG_MAX = 20000
 local function DebugArg(v)
 	if type(v) == "table" then
 		if v.itemID then return "itemKey:" .. tostring(v.itemID) end
@@ -214,19 +214,32 @@ local function RescanDelay()
 	return db and db.rescanDelay or DEFAULT_RESCAN
 end
 
+local lastReadyAt = 0      -- last AUCTION_HOUSE_THROTTLED_SYSTEM_READY
+local idleRescanToken      -- IDLE state waiting for the auction house to be ready to re-search
+
 local function SetState(newState, text)
 	DebugLog("STATE", state .. " -> " .. newState .. (text and (": " .. text) or ""))
 	state = newState
 	stateToken = stateToken + 1
 	if text then SetStatus(text) end
 	-- Idle always searches again on its own; the hotkey never refreshes.
+	-- RescanDelay counts from the last search sent. Once it has passed, search
+	-- the moment the auction house reports ready (searches sent before that are
+	-- dropped and need a 0.5s retry).
 	if newState == "IDLE" then
 		local token = stateToken
-		local function Rescan()
+		local function Rescan(fallback)
 			if not ahOpen or not running or stateToken ~= token then return end
-			if #WatchList() > 0 then AutoSearch() else C_Timer.After(RescanDelay(), Rescan) end
+			if #WatchList() == 0 then C_Timer.After(RescanDelay(), Rescan) return end
+			local ready = C_AuctionHouse.IsThrottledMessageSystemReady()
+			if ready and (lastReadyAt >= searchSentAt or fallback) then
+				AutoSearch()
+				return
+			end
+			idleRescanToken = token
+			C_Timer.After(0.5, function() Rescan(true) end)
 		end
-		C_Timer.After(RescanDelay(), Rescan)
+		C_Timer.After(math.max(0.05, searchSentAt + RescanDelay() - GetTime()), Rescan)
 	end
 	-- Waiting states fall back to IDLE if the server never answers.
 	if newState == "SEARCHING" or newState == "PRICING" or newState == "BUYING" or newState == "THROTTLED" then
@@ -891,6 +904,19 @@ function AutoSearch(reason)
 	DoSearch()
 end
 
+-- After a failed purchase the auction house reports ready ~0.1s later; a search
+-- sent before then is dropped (costing a 0.5s retry), so wait for it.
+local function SearchWhenReady(reason)
+	if not ahOpen or not running then return AutoSearch(reason) end
+	if reason then Print(reason) end
+	searchesLeft = #WatchList()
+	SetState("THROTTLED")
+	local token = stateToken
+	C_Timer.After(0.3, function()
+		if ahOpen and running and stateToken == token and state == "THROTTLED" then DoSearch() end
+	end)
+end
+
 local function NothingToBuy(reason)
 	local name = ItemName(current.itemID)
 	AdvanceWatch()
@@ -1246,7 +1272,13 @@ function events.AUCTION_HOUSE_SHOW()
 end
 
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
-	if ahOpen and running and state == "THROTTLED" then DoSearch() end
+	lastReadyAt = GetTime()
+	if not ahOpen or not running then return end
+	if state == "THROTTLED" then
+		DoSearch()
+	elseif state == "IDLE" and idleRescanToken == stateToken then
+		AutoSearch()
+	end
 end
 
 function events.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED()
@@ -1432,7 +1464,7 @@ function events.COMMODITY_PURCHASE_FAILED()
 	local reopened = state == "READY_CONFIRM" and confirmedCommodity and confirmedCommodity == pending
 	confirmedCommodity = nil
 	if state ~= "BUYING" and not reopened then return end
-	AutoSearch("Purchase failed, refreshing.")
+	SearchWhenReady("Purchase failed, refreshing.")
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
