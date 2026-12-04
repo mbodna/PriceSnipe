@@ -15,11 +15,11 @@ BINDING_NAME_PRICESNIPE_STEP = "Buy / Confirm / Chum"
 
 local TIMEOUT = 10
 -- Searches normally answer in ~0.1s; re-send one the server silently ignored.
-local SEARCH_RETRY = 0.5
+local SEARCH_RETRY = 0.3      -- answered searches take at most ~0.25s; re-send after this
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
-local QUOTE_RESEND = 0.6     -- a press re-sends an unanswered quote request after this (sooner if dropped)
-local QUOTE_WAIT = 1         -- seconds without a quote before prompting for another press
-local CONFIRM_WAIT = 2       -- seconds without a purchase result before allowing another confirm press
+local QUOTE_RESEND = 0.8     -- a press re-sends an unanswered quote request after this (sooner if dropped)
+local QUOTE_WAIT = 0.8       -- seconds without a quote before prompting for another press
+local CONFIRM_WAIT = 1.2     -- seconds without a purchase result before allowing another confirm press
 local pricingSince = 0
 local searchSentAt = 0
 
@@ -1358,6 +1358,12 @@ function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
 	if not ahOpen or not running then return end
 	if state == "THROTTLED" then
 		DoSearch()
+	elseif state == "SEARCHING" and current and lastReadyAt - searchSentAt > 0.02 then
+		-- Ready before the results came back means the search was dropped
+		-- (answered searches always return before the next ready); re-send now.
+		DebugLog("RETRY", "Auction house ready before search results, re-sending.")
+		C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(current.itemID), PRICE_SORT, true)
+		searchSentAt = GetTime()
 	elseif state == "IDLE" and idleRescanToken == stateToken then
 		AutoSearch()
 	end
