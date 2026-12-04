@@ -153,6 +153,12 @@ end
 local status = CreateFrame("Frame", "PriceSnipeStatus", UIParent, "BackdropTemplate")
 status:SetSize(560, 400)
 status:SetPoint("TOP", UIParent, "TOP", 0, -120)
+-- Left panels take 65% of the width, right panels 35%; their shared edge is split's right side.
+status.split = CreateFrame("Frame", nil, status)
+status.split:SetPoint("TOPLEFT")
+status.split:SetPoint("BOTTOMLEFT")
+status.split:SetWidth(560 * 0.65)
+status:HookScript("OnSizeChanged", function(_, width) status.split:SetWidth(width * 0.65) end)
 status:SetMovable(true)
 status:EnableMouse(true)
 status:RegisterForDrag("LeftButton")
@@ -385,14 +391,14 @@ end
 
 -- Main window lists: auctions meeting your criteria, and a live activity feed.
 
--- Matching auctions fill the left half; the price graph the right half.
+-- Matching auctions fill the left 65%; the price graph the right 35%.
 local MATCH_COLUMNS = { 110, 80, 35, 90 }
 local matchLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 matchLabel:SetPoint("TOPLEFT", 8, -50)
 matchLabel:SetText("Matching auctions")
 local matchList = CreateColumnList(status, MATCH_COLUMNS)
 matchList.scroll:SetPoint("TOPLEFT", 8, -68)
-matchList.scroll:SetPoint("TOPRIGHT", status, "TOP", -28, -68)
+matchList.scroll:SetPoint("TOPRIGHT", status.split, "TOPRIGHT", -28, -68)
 matchList.scroll:SetHeight(160)
 
 local function Grey(text) return "|cff808080" .. text .. "|r" end
@@ -403,14 +409,14 @@ local priceHistory = {}  -- itemID -> { { t = GetTime(), price = copper }, ... }
 local graphItem
 
 local graphLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-graphLabel:SetPoint("TOPLEFT", status, "TOP", 8, -50)
+graphLabel:SetPoint("TOPLEFT", status.split, "TOPRIGHT", 8, -50)
 graphLabel:SetPoint("TOPRIGHT", -10, -50)
 graphLabel:SetJustifyH("LEFT")
 graphLabel:SetWordWrap(false)
 graphLabel:SetText("Lowest price")
 
 local plot = CreateFrame("Button", nil, status)
-plot:SetPoint("TOPLEFT", status, "TOP", 8, -68)
+plot:SetPoint("TOPLEFT", status.split, "TOPRIGHT", 8, -68)
 plot:SetPoint("BOTTOMRIGHT", status, "TOPRIGHT", -10, -228)
 plot.bg = plot:CreateTexture(nil, "BACKGROUND")
 plot.bg:SetAllPoints()
@@ -574,7 +580,7 @@ feedLabel:SetPoint("TOPLEFT", 8, -234)
 feedLabel:SetText("Activity")
 local feedList = CreateColumnList(status, { 50, 400 }, true)
 feedList.scroll:SetPoint("TOPLEFT", 8, -252)
-feedList.scroll:SetPoint("BOTTOMRIGHT", status, "BOTTOM", -28, 8)
+feedList.scroll:SetPoint("BOTTOMRIGHT", status.split, "BOTTOMRIGHT", -28, 8)
 
 -- Activity colors, checked in order; the first matching pattern wins.
 local FEED_COLORS = {
@@ -617,10 +623,10 @@ end
 -- Current trade session stats fill the bottom right, next to Activity.
 local sessionStats = { aboveMax = 0, failed = 0 }
 local statsLabel = status:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-statsLabel:SetPoint("TOPLEFT", status, "TOP", 8, -234)
+statsLabel:SetPoint("TOPLEFT", status.split, "TOPRIGHT", 8, -234)
 statsLabel:SetText("Trade session")
 local statsScroll = CreateFrame("ScrollFrame", nil, status, "UIPanelScrollFrameTemplate")
-statsScroll:SetPoint("TOPLEFT", status, "TOP", 8, -252)
+statsScroll:SetPoint("TOPLEFT", status.split, "TOPRIGHT", 8, -252)
 statsScroll:SetPoint("BOTTOMRIGHT", -28, 8)
 local statsContent = CreateFrame("Frame", nil, statsScroll)
 statsContent:SetSize(1, 1)
