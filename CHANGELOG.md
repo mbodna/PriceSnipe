@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.6
+
+- Fixed the Chumming settings (Item, List Price, Amount, Session Max, Every) showing blank until clicked when the settings window opens.
+
 ## 2.2.5
 
 - Activity now fills the left half of the bottom of the window, like Matching auctions.

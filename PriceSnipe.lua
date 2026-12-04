@@ -1959,7 +1959,10 @@ end
 local function RefreshChum()
 	local c = db.chum
 	chumEnable:SetChecked(c.enabled or false)
-	if not chumItem:HasFocus() then chumItem:SetText(c.itemID and ItemName(c.itemID) or "") end
+	if not chumItem:HasFocus() then
+		chumItem:SetText(c.itemID and ItemName(c.itemID) or "")
+		chumItem:SetCursorPosition(0)
+	end
 	if not chumPrice:HasFocus() then chumPrice:SetText(c.price and PriceText(c.price) or "") end
 	if not chumQty:HasFocus() then chumQty:SetText(c.qty) end
 	if not chumLimit:HasFocus() then chumLimit:SetText(c.limit) end
@@ -2215,14 +2218,17 @@ function RefreshSettings()
 	itemContent:SetHeight(math.max(#list * ITEM_ROW_HEIGHT, 1))
 	UpdateHotkeyButton()
 end
-settings:SetScript("OnShow", RefreshSettings)
+settings:HookScript("OnShow", RefreshSettings)
 
 -- Item names load asynchronously; show them once they arrive.
 settings:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 settings:RegisterEvent("UPDATE_BINDINGS")
 settings:SetScript("OnEvent", function(self, event)
 	if event == "GET_ITEM_INFO_RECEIVED" and status:IsShown() then UpdateHeader() end
-	if self:IsShown() then RefreshSettings() end
+	if self:IsShown() then
+		RefreshSettings()
+		RefreshChum()
+	end
 end)
 
 local settingsButton = CreateFrame("Button", nil, status, "UIPanelButtonTemplate")
