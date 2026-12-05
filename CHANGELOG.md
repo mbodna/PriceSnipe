@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.9
+- Chumming: if a search shows another seller's listing at or below your List Price within the last 5 seconds when a listing comes due, the listing is delayed 10 seconds (rechecked after the delay). Requires the Chumming item to be tracked so it gets searched.
+
 ## 2.2.8
 - Dropped searches are re-sent the moment the auction house reports ready instead of waiting for the retry timer; fallback retry lowered from 0.5s to 0.3s.
 - Confirm timeout lowered from 2s to 1.2s and the quote-wait prompt from 1s to 0.8s.

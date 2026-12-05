@@ -68,7 +68,10 @@ local CHUM_DEFAULTS = { qty = 1, limit = 10, interval = 30 }
 local chumCount = 0              -- items listed by Chumming this auction house visit
 local chumLastPost               -- GetTime() of the last listing this visit
 local chumPending                -- listing sent, awaiting AUCTION_HOUSE_AUCTION_CREATED
-local chumWarnedAt = 0
+-- warned: last chat warning; lowSeen: last time another seller's listing at or below the list
+-- price was seen; delayUntil: listing held until. A low listing seen within LOW_WINDOW seconds
+-- of a listing coming due delays it by LOW_DELAY seconds.
+local chumTimes = { warned = 0, lowSeen = 0, delayUntil = 0, LOW_WINDOW = 5, LOW_DELAY = 10 }
 
 local frame = CreateFrame("Frame")
 local FeedLog        -- adds a line to the live activity feed on the main window
@@ -1138,8 +1141,9 @@ end
 -- hotkey press that has no purchase to make (purchases always come first).
 
 local function ChumWaitLeft()
-	if not chumLastPost then return 0 end
-	return math.max(0, db.chum.interval - (GetTime() - chumLastPost))
+	local hold = chumTimes.delayUntil - GetTime()
+	if not chumLastPost then return math.max(0, hold) end
+	return math.max(0, hold, db.chum.interval - (GetTime() - chumLastPost))
 end
 
 -- Why Chumming can't list right now; nil when a listing is due.
@@ -1150,7 +1154,37 @@ local function ChumBlocked()
 	if chumCount >= c.limit then return "session limit reached" end
 	if chumPending then return "waiting for the last listing" end
 	local wait = ChumWaitLeft()
-	if wait > 0 then return ("next listing in %ds"):format(math.ceil(wait)) end
+	if wait <= 0 and GetTime() - chumTimes.lowSeen <= chumTimes.LOW_WINDOW then
+		-- Someone else listed at or below our price recently; hold off.
+		chumTimes.delayUntil = GetTime() + chumTimes.LOW_DELAY
+		wait = chumTimes.LOW_DELAY
+		DebugLog("CHUM", ("Listing at or below %s seen in the last %ds, delaying %ds."):format(Money(c.price), chumTimes.LOW_WINDOW, chumTimes.LOW_DELAY))
+	end
+	if wait > 0 then
+		if chumTimes.delayUntil > GetTime() then
+			return ("delayed %ds, someone listed at or below your price"):format(math.ceil(wait))
+		end
+		return ("next listing in %ds"):format(math.ceil(wait))
+	end
+end
+
+-- Notes when search results show another seller's listing at or below the Chumming price.
+function chumTimes.CheckResults(itemID, itemKey)
+	local c = db and db.chum
+	if not c or not c.enabled or not c.price or c.itemID ~= itemID then return end
+	if itemKey then
+		for i = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+			local r = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
+			local each = r and r.buyoutAmount and r.buyoutAmount / math.max(1, r.quantity or 1)
+			if each and not r.containsOwnerItem and each <= c.price then chumTimes.lowSeen = GetTime() return end
+		end
+	else
+		for i = 1, C_AuctionHouse.GetNumCommoditySearchResults(itemID) do
+			local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
+			if not r or r.unitPrice > c.price then return end
+			if r.quantity - (r.numOwnerItems or 0) > 0 then chumTimes.lowSeen = GetTime() return end
+		end
+	end
 end
 
 local function FindInBags(itemID)
@@ -1174,15 +1208,19 @@ local function ChumDueNotice()
 	UpdateHeader()
 	if not ahOpen or not db.chum.enabled then return end
 	C_Timer.After(ChumWaitLeft() + 0.05, function()
-		if token ~= chumNoticeToken or not ahOpen or ChumBlocked() then return end
+		if token ~= chumNoticeToken or not ahOpen then return end
+		if ChumBlocked() then
+			if chumTimes.delayUntil > GetTime() then ChumDueNotice() end
+			return
+		end
 		SetStatus(("Chumming: listing due, press hotkey to list %s at %s."):format(ItemName(db.chum.itemID), Money(db.chum.price)))
 	end)
 end
 
 local function ChumWarn(text)
 	DebugLog("CHUM", text)
-	if GetTime() - chumWarnedAt >= 10 then
-		chumWarnedAt = GetTime()
+	if GetTime() - chumTimes.warned >= 10 then
+		chumTimes.warned = GetTime()
 		Print("Chumming: " .. text)
 	end
 end
@@ -1346,6 +1384,7 @@ function events.AUCTION_HOUSE_SHOW()
 	running = false
 	if startButton then startButton:SetText("Start") end
 	chumCount, chumLastPost, chumPending = 0, nil, nil
+	chumTimes.lowSeen, chumTimes.delayUntil = 0, 0
 	sessionStats.aboveMax, sessionStats.failed = 0, 0
 	RefreshStats()
 	SetState("IDLE", STOPPED_TEXT)
@@ -1409,11 +1448,13 @@ local function AcceptResults(itemID)
 end
 
 function events.COMMODITY_SEARCH_RESULTS_UPDATED(itemID)
+	chumTimes.CheckResults(itemID)
 	if not AcceptResults(itemID) then return end
 	EvaluateCommodities(itemID)
 end
 
 function events.ITEM_SEARCH_RESULTS_UPDATED(itemKey)
+	if itemKey then chumTimes.CheckResults(itemKey.itemID, itemKey) end
 	if not itemKey or not AcceptResults(itemKey.itemID) then return end
 	EvaluateItems(itemKey)
 end
@@ -1647,7 +1688,7 @@ local HELP_TEXT = table.concat({
 	"Tracked items: the checkbox turns searching for an item on or off (unchecked items stay in the list but are ignored). Edit Max Price and Max Qty (purchase limit, blank = no limit) or remove items. Add item: click the item box while holding an item on your cursor, shift-click an item, or type an ID or exact name, plus a price and optional Max Qty. Also: open/clear history, reset the current step, show/hide the minimap button, set the auto-refresh delay (Refresh, in seconds; blank = default 0.55) and set the hotkey (click, press a key; Esc cancels, right-click clears).",
 	"",
 	H .. "Chumming|r",
-	"Lists an item at a price you choose every so often, to drive the average listing price down. In Settings > Chumming set the Item, the List Price (per item), the Amount per listing (default 1), the Session Max (most items listed per auction house visit, default 10) and Every (seconds between listings, default 30), then check Enabled. The game only allows posting from a key press, so when a listing is due (shown in Activity) the next hotkey press that has nothing to buy posts it; purchases always come first. Listings last 12 hours and need the items in your bags and gold for the deposit. The count starts over each time you open the auction house.",
+	"Lists an item at a price you choose every so often, to drive the average listing price down. In Settings > Chumming set the Item, the List Price (per item), the Amount per listing (default 1), the Session Max (most items listed per auction house visit, default 10) and Every (seconds between listings, default 30), then check Enabled. The game only allows posting from a key press, so when a listing is due (shown in Activity) the next hotkey press that has nothing to buy posts it; purchases always come first. If a search shows someone else's listing at or below your List Price within 5 seconds of a listing coming due, the listing is held for 10 seconds (searches only cover tracked items, so track the Chumming item for this to work). Listings last 12 hours and need the items in your bags and gold for the deposit. The count starts over each time you open the auction house.",
 	"",
 	H .. "Commands (/snipe or /pricesnipe)|r",
 	"/snipe add <item> <price> [maxQty]  - track an item (item = link, ID or \"Exact Name\"; price = 25, 25c, 1s50c, 2g; e.g. 200)",
