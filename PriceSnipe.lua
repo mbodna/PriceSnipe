@@ -29,13 +29,18 @@ local state = "IDLE"
 
 -- Debug log: the activity feed plus state changes, key presses and auction house
 -- events, saved to PriceSnipeDB.debugLog (written to disk on /reload or logout).
-local DEBUG_MAX = 20000
+local DEBUG_MAX = 60000
 local function DebugArg(v)
 	if type(v) == "table" then
 		if v.itemID then return "itemKey:" .. tostring(v.itemID) end
 		return "table"
 	end
 	return tostring(v)
+end
+-- Network latency (ms) for the debug log.
+function PriceSnipe_NetInfo()
+	local _, _, home, world = GetNetStats()
+	return ("lat %d/%dms"):format(home or 0, world or 0)
 end
 local function DebugLog(kind, text)
 	if not db or not db.debug then return end
@@ -1268,8 +1273,28 @@ local function PostChum()
 	return true
 end
 
-function PriceSnipe_Step()
-	if not db then return end
+-- Sends the commodity confirm. Only called with a quote that passed the max-price check.
+local function DoConfirm()
+	if not C_AuctionHouse.IsThrottledMessageSystemReady() then
+		DebugLog("BUSY", "Confirm sent while the auction house is busy.")
+	end
+	C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
+	confirmedCommodity = pending
+	pending.confirmSentAt = GetTime()
+	DebugLog("CONFIRM", ("item %s qty %s total %s expected %s since-quote %s since-quote-request %s %s fps %.0f"):format(
+		tostring(pending.itemID), tostring(pending.qty), tostring(pending.total), tostring(pending.expected),
+		pending.quotedAt and ("%.3fs"):format(GetTime() - pending.quotedAt) or "-",
+		pending.quoteSentAt and ("%.3fs"):format(GetTime() - pending.quoteSentAt) or "-", PriceSnipe_NetInfo(), GetFramerate()))
+	SetState("BUYING", "Confirming purchase...")
+	local buy, token = pending, stateToken
+	C_Timer.After(CONFIRM_WAIT, function()
+		if stateToken == token and state == "BUYING" and confirmedCommodity == buy then
+			SetState("READY_CONFIRM", "No answer to the confirm, press hotkey to send it again.")
+		end
+	end)
+end
+
+function PriceSnipe_Step()	if not db then return end
 	DebugLog("PRESS", "state=" .. state)
 	if not ahOpen then
 		Print("Open the auction house first.")
@@ -1293,24 +1318,14 @@ function PriceSnipe_Step()
 	if state == "IDLE" and not running then
 		SetStatus(STOPPED_TEXT)
 	elseif state == "READY_START" then
+		pending.autoConfirm = db.autoConfirm ~= false
 		StartPurchase()
 	elseif state == "PRICING" then
 		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
 		-- (keeping the purchase) instead of starting over.
 		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
 	elseif state == "READY_CONFIRM" then
-		if not C_AuctionHouse.IsThrottledMessageSystemReady() then
-			DebugLog("BUSY", "Confirm sent while the auction house is busy.")
-		end
-		C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
-		confirmedCommodity = pending
-		SetState("BUYING", "Confirming purchase...")
-		local buy, token = pending, stateToken
-		C_Timer.After(CONFIRM_WAIT, function()
-			if stateToken == token and state == "BUYING" and confirmedCommodity == buy then
-				SetState("READY_CONFIRM", "No answer to the confirm, press hotkey to send it again.")
-			end
-		end)
+		DoConfirm()
 	elseif state == "READY_BID" then
 		C_AuctionHouse.PlaceBid(pending.auctionID, pending.buyout)
 		pendingBids[pending.auctionID] = pending
@@ -1395,9 +1410,16 @@ end
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
 	lastReadyAt = GetTime()
 	if not ahOpen or not running then return end
-	if state == "THROTTLED" then
+	local settle = (PriceSnipe_settleUntil or 0) - GetTime()
+	if state == "THROTTLED" and settle > 0 then
+		-- A search right after a cancelled/failed purchase gets "Internal Auction Error".
+		local token = stateToken
+		C_Timer.After(settle, function()
+			if ahOpen and running and stateToken == token and state == "THROTTLED" then DoSearch() end
+		end)
+	elseif state == "THROTTLED" then
 		DoSearch()
-	elseif state == "SEARCHING" and current and lastReadyAt - searchSentAt > 0.02 then
+	elseif state == "SEARCHING" and current and lastReadyAt - searchSentAt > 0.02 and GetTime() - (PriceSnipe_lastErrAt or 0) > 0.3 then
 		-- Ready before the results came back means the search was dropped
 		-- (answered searches always return before the next ready); re-send now.
 		DebugLog("RETRY", "Auction house ready before search results, re-sending.")
@@ -1460,7 +1482,14 @@ function events.ITEM_SEARCH_RESULTS_UPDATED(itemKey)
 end
 
 local function CancelForPriceIncrease(detail)
-	CancelPurchase()
+	-- Cancelling while the server is busy right after a quote gets an Internal Auction Error;
+	-- the next quote request replaces the open one anyway.
+	if C_AuctionHouse.IsThrottledMessageSystemReady() then
+		CancelPurchase()
+	else
+		DebugLog("CANCEL", "Skipped cancel, auction house busy.")
+	end
+	PriceSnipe_settleUntil = GetTime() + 0.3
 	sessionStats.aboveMax = sessionStats.aboveMax + 1
 	RefreshStats()
 	Print("Price went above your max" .. (detail and (" (" .. detail .. ")") or "") .. ", purchase cancelled.")
@@ -1486,6 +1515,8 @@ function events.COMMODITY_PRICE_UPDATED(unitPrice, totalPrice)
 		FeedLog(("Price quote received after %.1fs."):format(GetTime() - pending.quoteSentAt))
 	end
 	pending.quotedAt = GetTime()
+	DebugLog("QUOTE", ("unit %s total %s expected(search) %s qty %s max-unit %s %s"):format(
+		tostring(unitPrice), tostring(totalPrice), tostring(pending.expected), tostring(pending.qty), tostring(current.price), PriceSnipe_NetInfo()))
 	local limit = pending.qty * current.price
 	if unitPrice > current.price or totalPrice > limit or totalPrice > GetMoney() then
 		CancelForPriceIncrease(("%s each, max is %s"):format(Money(unitPrice), Money(current.price)))
@@ -1503,6 +1534,14 @@ function events.COMMODITY_PRICE_UPDATED(unitPrice, totalPrice)
 	pending.total = totalPrice
 	SetState("READY_CONFIRM", ("%s%d x %s for %s.\nPress hotkey to CONFIRM."):format(
 		raised and "Price rose but still OK.\n" or "", pending.qty, ItemName(pending.itemID), Money(totalPrice)))
+	-- The quote passed the max check above: confirm right away. If the game
+	-- ignores a confirm that isn't from a key press, the timeout in DoConfirm
+	-- puts it back to READY_CONFIRM for a manual press.
+	if pending.autoConfirm then
+		pending.autoConfirm = nil
+		DebugLog("AUTO", "Auto-confirming a quote within max.")
+		DoConfirm()
+	end
 end
 
 -- A "price increased" message without a new quote: drop the old quote and get
@@ -1570,6 +1609,7 @@ end
 function events.COMMODITY_PURCHASE_SUCCEEDED()
 	local bought = confirmedCommodity
 	if not bought then return end
+	DebugLog("RESULT", ("SUCCEEDED after %.3fs confirm, %s"):format(GetTime() - (bought.confirmSentAt or GetTime()), PriceSnipe_NetInfo()))
 	confirmedCommodity = nil
 	for _, tier in ipairs(bought.tiers) do
 		local cost = tier.cost or tier.qty * tier.unitPrice
@@ -1591,10 +1631,21 @@ function events.AUCTION_HOUSE_PURCHASE_COMPLETED(auctionID)
 	end
 end
 
+-- Logged by the generic event hook; these carry the server's error text.
+function events.AUCTION_HOUSE_SHOW_ERROR()
+	PriceSnipe_lastErrAt = GetTime()
+end
+function events.UI_INFO_MESSAGE() end
+function events.AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION() end
 function events.COMMODITY_PURCHASE_FAILED()
 	local reopened = state == "READY_CONFIRM" and confirmedCommodity and confirmedCommodity == pending
+	if confirmedCommodity then
+		DebugLog("RESULT", ("FAILED after %.3fs confirm, state %s, %s"):format(
+			GetTime() - (confirmedCommodity.confirmSentAt or GetTime()), state, PriceSnipe_NetInfo()))
+	end
 	confirmedCommodity = nil
 	if state ~= "BUYING" and not reopened then return end
+	PriceSnipe_settleUntil = GetTime() + 0.3
 	sessionStats.failed = sessionStats.failed + 1
 	RefreshStats()
 	SearchWhenReady("Purchase failed, refreshing.")
@@ -2532,8 +2583,11 @@ SlashCmdList.PRICESNIPE = function(input)
 				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
 				c.qty, c.interval, chumCount, c.limit))
 		end
-	elseif cmd == "debug" then
+	elseif cmd == "autoconfirm" then
 		local arg = rest:lower()
+		if arg == "on" or arg == "off" then db.autoConfirm = (arg == "on") end
+		Print("Auto-confirm after the first press is " .. (db.autoConfirm ~= false and "on" or "off") .. " (/snipe autoconfirm on|off).")
+	elseif cmd == "debug" then		local arg = rest:lower()
 		if arg == "clear" then
 			db.debugLog = {}
 			Print("Debug log cleared.")

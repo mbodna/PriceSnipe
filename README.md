@@ -31,6 +31,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe settings` | Open the settings window |
 | `/snipe chum [on \| off]` | Turn Chumming on/off, or show its status |
 | `/snipe minimap` | Show/hide the minimap button |
+| `/snipe autoconfirm [on \| off]` | Auto-confirm a purchase as soon as the price quote arrives within your max, so one press buys. On by default |
 | `/snipe debug [on \| off \| clear]` | Debug log of the activity feed, state changes, key presses and AH events. `/reload` saves it, then run `Export-DebugLog.ps1` in the PriceSnipe folder to write it to a text file |
 
 Open the settings window and click **Help** for the full command list and buying logic.

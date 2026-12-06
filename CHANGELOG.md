@@ -2,6 +2,11 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.14
+- Auto-confirm (2.2.10): a purchase is confirmed automatically once the price quote arrives within your max, so one hotkey press buys instead of two. Toggle with `/snipe autoconfirm on|off` (on by default).
+- Debug log (2.2.11-2.2.12): holds 60,000 lines instead of 20,000, and adds QUOTE, CONFIRM and RESULT lines (quoted vs searched price, timing, latency, FPS) plus the auction house error events.
+- Internal Auction Error (2.2.13-2.2.14): searches wait 0.3s after a cancelled quote or failed purchase, and a quote over your max is no longer cancelled while the auction house is busy. This cut the errors by more than half.
+
 ## 2.2.9
 - Chumming: if a search shows another seller's listing at or below your List Price within the last 5 seconds when a listing comes due, the listing is delayed 10 seconds (rechecked after the delay). Requires the Chumming item to be tracked so it gets searched.
 
