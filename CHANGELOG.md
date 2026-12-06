@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.10
+- Messages (purchases, failures, Chumming, settings changes, command replies) now go only to the Activity feed instead of the chat window. The `/snipe` command help and `/snipe list` still print to chat since you ask for them directly.
+
 ## 2.2.14
 - Auto-confirm (2.2.10): a purchase is confirmed automatically once the price quote arrives within your max, so one hotkey press buys instead of two. Toggle with `/snipe autoconfirm on|off` (on by default).
 - Debug log (2.2.11-2.2.12): holds 60,000 lines instead of 20,000, and adds QUOTE, CONFIRM and RESULT lines (quoted vs searched price, timing, latency, FPS) plus the auction house error events.
