@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.15
+- Restores the 2.2.14 changes (auto-confirm, richer debug log, fewer Internal Auction Errors) that the 2.2.10 build accidentally reverted, keeping its Activity-only messages.
+
 ## 2.2.10
 - Messages (purchases, failures, Chumming, settings changes, command replies) now go only to the Activity feed instead of the chat window. The `/snipe` command help and `/snipe list` still print to chat since you ask for them directly.
 
