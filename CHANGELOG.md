@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.19
+- Removed quick refresh (`RefreshCommoditySearchResults`): it stopped new listings from showing up. Re-searches are full searches again. The search limit guard and 1.5s confirm timeout stay.
+
 ## 2.2.18
 - Search limit guard: the server allows 100 searches a minute, so PriceSnipe now holds searches at 95 a minute and resumes when it can (logged as `[LIMIT]`).
 - Quick refresh (experimental): re-searches of the commodity on screen use `RefreshCommoditySearchResults` instead of a full search. If 3 refreshes in a row go unanswered it switches back to full searches until `/reload`. Toggle with `/snipe quickrefresh on|off`; logged as `[REFRESH]`.
