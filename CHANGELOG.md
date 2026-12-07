@@ -2,6 +2,9 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.16
+- Auto-quote (experimental): a hotkey press made while searching or waiting on the auction house now requests the price quote as soon as matching results arrive (within 1s), saving a press. If the game ignores it, the next press re-sends it after 0.3s. Toggle with `/snipe autoquote on|off`; the debug log marks it with an `[AUTO] quote after results` line.
+
 ## 2.2.15
 - Restores the 2.2.14 changes (auto-confirm, richer debug log, fewer Internal Auction Errors) that the 2.2.10 build accidentally reverted, keeping its Activity-only messages.
 

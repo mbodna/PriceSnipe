@@ -1013,9 +1013,9 @@ local function NothingToBuy(reason)
 	SetState("IDLE")
 end
 
--- Quote requests only get an answer when sent from a key press (requests sent
--- from timers or events were never answered), so this is only called from
--- PriceSnipe_Step.
+-- Quote requests were only seen answered when sent from a key press (requests
+-- sent from timers were not), so besides PriceSnipe_Step this is only tried from
+-- the search-results event right after a press (auto-quote, an experiment).
 local function StartPurchase()
 	C_AuctionHouse.StartCommoditiesPurchase(pending.itemID, pending.qty)
 	pending.quoteRequested = true
@@ -1032,6 +1032,17 @@ end
 
 local function OfferPurchase(found)
 	SetState("READY_START", found .. "\nPress hotkey to BUY.")
+	-- Auto-quote: a press that landed while searching/waiting buys as soon as
+	-- results arrive, instead of needing another press.
+	local since = GetTime() - (PriceSnipe_lastIdlePressAt or 0)
+	if db.autoQuote ~= false and since <= 1 then
+		PriceSnipe_lastIdlePressAt = nil
+		DebugLog("AUTO", ("quote after results, press %.3fs ago"):format(since))
+		pending.autoConfirm = db.autoConfirm ~= false
+		pending.autoQuote = true
+		StartPurchase()
+		return
+	end
 	ScheduleRefresh()
 end
 
@@ -1314,6 +1325,10 @@ function PriceSnipe_Step()	if not db then return end
 		return
 	end
 
+	if state == "IDLE" or state == "SEARCHING" or state == "THROTTLED" then
+		PriceSnipe_lastIdlePressAt = GetTime()
+	end
+
 	-- Presses only buy; refreshing is left to the automatic searches.
 	if state == "IDLE" and not running then
 		SetStatus(STOPPED_TEXT)
@@ -1323,7 +1338,11 @@ function PriceSnipe_Step()	if not db then return end
 	elseif state == "PRICING" then
 		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
 		-- (keeping the purchase) instead of starting over.
-		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
+		-- An unanswered auto-quote is re-sent by a press sooner.
+		if not pending.quotedAt and GetTime() - pricingSince >= (pending.autoQuote and 0.3 or QUOTE_RESEND) then
+			pending.autoQuote = nil
+			StartPurchase()
+		end
 	elseif state == "READY_CONFIRM" then
 		DoConfirm()
 	elseif state == "READY_BID" then
@@ -2583,6 +2602,10 @@ SlashCmdList.PRICESNIPE = function(input)
 				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
 				c.qty, c.interval, chumCount, c.limit))
 		end
+	elseif cmd == "autoquote" then
+		local arg = (rest or ""):lower()
+		if arg == "on" or arg == "off" then db.autoQuote = (arg == "on") end
+		Print("Auto-quote for presses made while searching is " .. (db.autoQuote ~= false and "on" or "off") .. " (/snipe autoquote on|off).")
 	elseif cmd == "autoconfirm" then
 		local arg = rest:lower()
 		if arg == "on" or arg == "off" then db.autoConfirm = (arg == "on") end
