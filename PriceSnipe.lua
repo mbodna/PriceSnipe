@@ -19,7 +19,7 @@ local SEARCH_RETRY = 0.3      -- answered searches take at most ~0.25s; re-send 
 local DEFAULT_RESCAN = 0.55  -- default seconds between automatic re-searches (Auto-refresh setting)
 local QUOTE_RESEND = 0.8     -- a press re-sends an unanswered quote request after this (sooner if dropped)
 local QUOTE_WAIT = 0.8       -- seconds without a quote before prompting for another press
-local CONFIRM_WAIT = 1.2     -- seconds without a purchase result before allowing another confirm press
+local CONFIRM_WAIT = 1.5     -- seconds without a purchase result before allowing another confirm press
 local pricingSince = 0
 local searchSentAt = 0
 
@@ -914,6 +914,52 @@ end
 
 local PRICE_SORT = { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
 
+-- Every search goes through here. The server allows 100 searches a minute, so
+-- this holds back at 95 and returns false (callers retry later). Re-searches of
+-- the commodity whose results are showing use the lighter
+-- RefreshCommoditySearchResults; if a refresh goes unanswered the next send is a
+-- full search, and after 3 unanswered refreshes in a row it stops refreshing
+-- until /reload. Pass full = true to force a full search.
+PriceSnipe_search = { times = {}, misses = 0 }
+function PriceSnipe_Search(itemID, full)
+	local S, now = PriceSnipe_search, GetTime()
+	while S.times[1] and now - S.times[1] >= 60 do table.remove(S.times, 1) end
+	if #S.times >= 95 then
+		if now - (S.warnedAt or 0) > 5 then
+			S.warnedAt = now
+			DebugLog("LIMIT", ("95 searches in the last 60s, holding %.1fs."):format(60 - (now - S.times[1])))
+		end
+		return false
+	end
+	if S.lastRefresh and (S.resultsAt or 0) < S.lastRefresh then
+		S.misses = S.misses + 1
+		full = true
+		if S.misses >= 3 and not S.off then
+			S.off = true
+			DebugLog("REFRESH", "3 refreshes went unanswered, using full searches until /reload.")
+		end
+	end
+	S.lastRefresh = nil
+	S.times[#S.times + 1] = now
+	searchSentAt = now
+	if not full and not S.off and db.quickRefresh ~= false and S.resultsItem == itemID
+		and C_AuctionHouse.RefreshCommoditySearchResults then
+		C_AuctionHouse.RefreshCommoditySearchResults(itemID)
+		S.lastRefresh = now
+		DebugLog("REFRESH", ("item %s, %d searches in 60s"):format(tostring(itemID), #S.times))
+	else
+		C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(itemID), PRICE_SORT, true)
+	end
+	return true
+end
+
+-- Seconds until the search limit allows another search.
+function PriceSnipe_SearchWait()
+	local t = PriceSnipe_search.times
+	if #t < 95 then return 0 end
+	return math.max(0.05, 60 - (GetTime() - t[1]))
+end
+
 -- While a match waits for your press, keep re-searching it every RescanDelay()
 -- so the offer stays current. The state stays READY_* so a press still buys.
 local function ScheduleRefresh()
@@ -921,10 +967,8 @@ local function ScheduleRefresh()
 	C_Timer.After(RescanDelay(), function()
 		if not ahOpen or not running or stateToken ~= token or not current or not pending then return end
 		if state ~= "READY_BID" and (state ~= "READY_START" or pending.quoteRequested) then return end
-		if C_AuctionHouse.IsThrottledMessageSystemReady() then
-			C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(current.itemID), PRICE_SORT, true)
+		if C_AuctionHouse.IsThrottledMessageSystemReady() and PriceSnipe_Search(current.itemID) then
 			refreshing = current.itemID
-			searchSentAt = GetTime()
 		end
 		-- Superseded as soon as the results change the state.
 		ScheduleRefresh()
@@ -954,19 +998,22 @@ local function DoSearch()
 		return
 	end
 
-	local itemKey = C_AuctionHouse.MakeItemKey(itemID)
-	C_AuctionHouse.SendSearchQuery(itemKey, PRICE_SORT, true)
-	searchSentAt = GetTime()
+	if not PriceSnipe_Search(itemID) then
+		SetState("THROTTLED", "Search limit (100 a minute) reached, waiting...")
+		local token = stateToken
+		C_Timer.After(PriceSnipe_SearchWait(), function()
+			if ahOpen and running and stateToken == token and state == "THROTTLED" then DoSearch() end
+		end)
+		return
+	end
 	SetState("SEARCHING", ("Searching %s (max %s)..."):format(ItemName(itemID), Money(current.price)))
 
 	local token = stateToken
 	local function Retry()
 		C_Timer.After(SEARCH_RETRY, function()
 			if not ahOpen or not running or stateToken ~= token or state ~= "SEARCHING" then return end
-			if C_AuctionHouse.IsThrottledMessageSystemReady() then
+			if C_AuctionHouse.IsThrottledMessageSystemReady() and PriceSnipe_Search(itemID, true) then
 				DebugLog("RETRY", "No search results after " .. SEARCH_RETRY .. "s, re-sending.")
-				C_AuctionHouse.SendSearchQuery(itemKey, PRICE_SORT, true)
-				searchSentAt = GetTime()
 			end
 			Retry()
 		end)
@@ -1422,9 +1469,9 @@ function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
 	elseif state == "SEARCHING" and current and lastReadyAt - searchSentAt > 0.02 and GetTime() - (PriceSnipe_lastErrAt or 0) > 0.3 then
 		-- Ready before the results came back means the search was dropped
 		-- (answered searches always return before the next ready); re-send now.
-		DebugLog("RETRY", "Auction house ready before search results, re-sending.")
-		C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(current.itemID), PRICE_SORT, true)
-		searchSentAt = GetTime()
+		if PriceSnipe_Search(current.itemID, true) then
+			DebugLog("RETRY", "Auction house ready before search results, re-sending.")
+		end
 	elseif state == "IDLE" and idleRescanToken == stateToken then
 		AutoSearch()
 	end
@@ -1470,6 +1517,9 @@ local function AcceptResults(itemID)
 end
 
 function events.COMMODITY_SEARCH_RESULTS_UPDATED(itemID)
+	local S = PriceSnipe_search
+	if S.lastRefresh and S.resultsItem == itemID then S.misses = 0 end
+	S.resultsAt, S.resultsItem = GetTime(), itemID
 	chumTimes.CheckResults(itemID)
 	if not AcceptResults(itemID) then return end
 	EvaluateCommodities(itemID)
@@ -2583,6 +2633,10 @@ SlashCmdList.PRICESNIPE = function(input)
 				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
 				c.qty, c.interval, chumCount, c.limit))
 		end
+	elseif cmd == "quickrefresh" then
+		local arg = rest:lower()
+		if arg == "on" or arg == "off" then db.quickRefresh = (arg == "on") end
+		Print("Quick refresh of commodity results is " .. (db.quickRefresh ~= false and "on" or "off") .. " (/snipe quickrefresh on|off).")
 	elseif cmd == "autoconfirm" then
 		local arg = rest:lower()
 		if arg == "on" or arg == "off" then db.autoConfirm = (arg == "on") end
