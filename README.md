@@ -32,6 +32,7 @@ Download `PriceSnipe-<version>.zip` from [Releases](https://github.com/mbodna/Pr
 | `/snipe chum [on \| off]` | Turn Chumming on/off, or show its status |
 | `/snipe minimap` | Show/hide the minimap button |
 | `/snipe autoconfirm [on \| off]` | Auto-confirm a purchase 0.2s after the price quote arrives within your max, so one press buys. On by default |
+| `/snipe mincount [<n> \| off]` | Skip listings with fewer than n for sale. Also the "Min count" box in Settings. For commodities this counts everything at the cheapest price, since the auction house always sells cheapest first. Default off |
 | `/snipe logic [current \| 2.2.1]` | Switch buying logic between the current version and 2.2.1 (longer timeouts, two presses, plain Auto-refresh). Also a Settings checkbox. Default current |
 | `/snipe debug [on \| off \| clear]` | Debug log of the activity feed, state changes, key presses and AH events. `/reload` saves it, then run `Export-DebugLog.ps1` in the PriceSnipe folder to write it to a text file |
 

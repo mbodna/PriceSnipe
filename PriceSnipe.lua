@@ -1099,6 +1099,18 @@ local function EvaluateCommodities(itemID)
 	RecordPrice(itemID, found[1] and found[1].price or aboveMax[itemID] and aboveMax[itemID].price)
 	matches[itemID] = found
 	RefreshMatches()
+	-- Min count: skip the cheapest price point when it has too few for sale. The
+	-- auction house always sells cheapest first, so it can't be bought around.
+	if db.minCount and found[1] then
+		local cheapest = 0
+		for _, f in ipairs(found) do
+			if f.price == found[1].price then cheapest = cheapest + f.qty end
+		end
+		if cheapest < db.minCount then
+			NothingToBuy(("only %d at %s, under min count %d."):format(cheapest, Money(found[1].price), db.minCount))
+			return
+		end
+	end
 	local limit = current.qty
 	for i = 1, num do
 		local r = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, i)
@@ -1165,16 +1177,18 @@ local function EvaluateItems(itemKey)
 	local queue, money, count = {}, GetMoney(), 0
 	local limit = found[1] and current.qty
 	for _, bid in ipairs(found) do
-		if limit and count + bid.qty > limit then break end
-		if bid.buyout > money then break end
-		money = money - bid.buyout
-		count = count + bid.qty
-		table.insert(queue, bid)
-		break
+		if not db.minCount or bid.qty >= db.minCount then -- Min count: skip smaller auctions
+			if limit and count + bid.qty > limit then break end
+			if bid.buyout > money then break end
+			money = money - bid.buyout
+			count = count + bid.qty
+			table.insert(queue, bid)
+			break
+		end
 	end
 
 	if #queue == 0 then
-		NothingToBuy("nothing at or below " .. Money(current.price) .. " (or not enough gold).")
+		NothingToBuy("nothing at or below " .. Money(current.price) .. (db.minCount and (" with " .. db.minCount .. "+") or "") .. " (or not enough gold).")
 		return
 	end
 	bidQueue = queue
@@ -1803,6 +1817,7 @@ local HELP_TEXT = table.concat({
 	"/snipe settings  - open the settings window",
 	"/snipe chum [on | off]  - turn Chumming on or off, or show its status",
 	"/snipe minimap  - show/hide the minimap button",
+	"/snipe mincount [<n> | off]  - skip listings with fewer than n for sale",
 	"/snipe logic [current | 2.2.1]  - switch buying logic between the current version and 2.2.1",
 	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
@@ -2551,6 +2566,34 @@ end)
 refreshBox:SetScript("OnLeave", GameTooltip_Hide)
 settings:HookScript("OnShow", function() refreshBox.revert(refreshBox) end)
 
+-- Min count: listings with fewer than this many for sale are skipped (blank = off).
+settings.minLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+settings.minLabel:SetPoint("BOTTOMLEFT", 110, 60)
+settings.minLabel:SetText("Min count:")
+settings.minBox = CreateInput(settings, 40)
+settings.minBox:SetPoint("LEFT", settings.minLabel, "RIGHT", 8, 0)
+settings.minBox.revert = function(self) self:SetText(db.minCount and tostring(db.minCount) or "") end
+settings.minBox.commit = function(self)
+	local text = strtrim(self:GetText())
+	local value = ParseQty(text)
+	if text == "" or value == 1 then
+		db.minCount = nil
+	elseif value then
+		db.minCount = value
+	else
+		Print("Min count must be a whole number of 1 or more (blank for off).")
+	end
+	self.revert(self)
+end
+settings.minBox:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:SetText("Min count")
+	GameTooltip:AddLine("Skip listings with fewer than this many for sale. Blank turns it off. The auction house sells the cheapest commodity first, so a small cheapest listing is skipped until it's gone.", 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+settings.minBox:SetScript("OnLeave", GameTooltip_Hide)
+settings:HookScript("OnShow", function() settings.minBox.revert(settings.minBox) end)
+
 local function ToggleMinimapButton()
 	db.minimap.hide = not db.minimap.hide
 	UpdateMinimapButton()
@@ -2574,6 +2617,7 @@ local function Help()
 	print("  /snipe settings  (open the settings window)")
 	print("  /snipe chum [on | off]  (Chumming: list an item every interval)")
 	print("  /snipe minimap   (show/hide the minimap button)")
+	print("  /snipe mincount [<n> | off]  (skip listings with fewer than n for sale)")
 	print("  /snipe logic [current | 2.2.1]  (buying logic: current or 2.2.1)")
 	print("  /snipe debug [on | off | clear]  (debug log, saved to a file on /reload)")
 	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
@@ -2657,6 +2701,11 @@ SlashCmdList.PRICESNIPE = function(input)
 				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
 				c.qty, c.interval, chumCount, c.limit))
 		end
+	elseif cmd == "mincount" then
+		local value = ParseQty(rest)
+		if rest:lower() == "off" or value == 1 then db.minCount = nil
+		elseif value then db.minCount = value end
+		Print("Min count is " .. (db.minCount and tostring(db.minCount) or "off") .. " (/snipe mincount <n>|off).")
 	elseif cmd == "logic" then
 		local arg = rest:lower()
 		if arg == "2.2.1" or arg == "old" then PriceSnipe_SetLogic(true)

@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.23
+
+- Added a **Min count** setting (Settings box or `/snipe mincount <n>|off`). Listings with fewer than that many for sale are skipped. For commodities it counts everything at the cheapest price, because the auction house always sells the cheapest first.
+
 ## 2.2.22
 
 - Auto-confirm now waits 0.2s after a quote within max before confirming (confirming the instant the quote arrived failed more often in the logs). Pressing the hotkey during the wait confirms straight away. The debug log's `[AUTO]` line shows the actual wait.
