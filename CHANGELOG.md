@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.20
+
+- Added a buying logic toggle (Settings checkbox "2.2.1 buying logic" or `/snipe logic current|2.2.1`). 2.2.1 mode uses the 2.2.1 timings (search retry 0.5s, quote re-send 0.6s, quote prompt 1s, confirm timeout 2s), no auto-confirm, a plain Auto-refresh timer, no re-send of dropped searches, always cancels over-max quotes, and searches right after a failed purchase. The search limit guard stays on in both modes.
+
 ## 2.2.19
 - Removed quick refresh (`RefreshCommoditySearchResults`): it stopped new listings from showing up. Re-searches are full searches again. The search limit guard and 1.5s confirm timeout stay.
 

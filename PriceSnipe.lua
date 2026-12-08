@@ -37,6 +37,14 @@ local function DebugArg(v)
 	end
 	return tostring(v)
 end
+-- Buying logic: "current" (default) or "2.2.1" (/snipe logic, or the Settings checkbox).
+-- 2.2.1 uses its longer timings (search retry 0.5s, quote re-send 0.6s, quote prompt 1s,
+-- confirm timeout 2s), no auto-confirm, a plain Auto-refresh timer, no re-send of dropped
+-- searches, always cancels a quote over max, and searches right after a failed purchase.
+PriceSnipe_OLD_TIMES = { SEARCH_RETRY = 0.5, QUOTE_RESEND = 0.6, QUOTE_WAIT = 1, CONFIRM_WAIT = 2 }
+function PriceSnipe_Old()
+	return db ~= nil and db.buyLogic == "2.2.1"
+end
 -- Network latency (ms) for the debug log.
 function PriceSnipe_NetInfo()
 	local _, _, home, world = GetNetStats()
@@ -245,6 +253,7 @@ local function SetState(newState, text)
 		local function Rescan(fallback)
 			if not ahOpen or not running or stateToken ~= token then return end
 			if #WatchList() == 0 then C_Timer.After(RescanDelay(), Rescan) return end
+			if PriceSnipe_Old() then AutoSearch() return end
 			local ready = C_AuctionHouse.IsThrottledMessageSystemReady()
 			if ready and (lastReadyAt >= searchSentAt or fallback) then
 				AutoSearch()
@@ -253,7 +262,7 @@ local function SetState(newState, text)
 			idleRescanToken = token
 			C_Timer.After(0.5, function() Rescan(true) end)
 		end
-		C_Timer.After(math.max(0.05, searchSentAt + RescanDelay() - GetTime()), Rescan)
+		C_Timer.After(PriceSnipe_Old() and RescanDelay() or math.max(0.05, searchSentAt + RescanDelay() - GetTime()), Rescan)
 	end
 	-- Waiting states fall back to IDLE if the server never answers.
 	if newState == "SEARCHING" or newState == "PRICING" or newState == "BUYING" or newState == "THROTTLED" then
@@ -990,10 +999,11 @@ local function DoSearch()
 
 	local token = stateToken
 	local function Retry()
-		C_Timer.After(SEARCH_RETRY, function()
+		local wait = PriceSnipe_Old() and PriceSnipe_OLD_TIMES.SEARCH_RETRY or SEARCH_RETRY
+		C_Timer.After(wait, function()
 			if not ahOpen or not running or stateToken ~= token or state ~= "SEARCHING" then return end
 			if C_AuctionHouse.IsThrottledMessageSystemReady() and PriceSnipe_Search(itemID) then
-				DebugLog("RETRY", "No search results after " .. SEARCH_RETRY .. "s, re-sending.")
+				DebugLog("RETRY", "No search results after " .. wait .. "s, re-sending.")
 			end
 			Retry()
 		end)
@@ -1050,7 +1060,7 @@ local function StartPurchase()
 	pricingSince = GetTime()
 	SetState("PRICING", "Requesting price quote...")
 	local buy, token = pending, stateToken
-	C_Timer.After(QUOTE_WAIT, function()
+	C_Timer.After(PriceSnipe_Old() and PriceSnipe_OLD_TIMES.QUOTE_WAIT or QUOTE_WAIT, function()
 		if stateToken == token and state == "PRICING" and pending == buy and not buy.quotedAt then
 			SetStatus("No price quote yet, press hotkey to re-send.")
 		end
@@ -1314,7 +1324,7 @@ local function DoConfirm()
 		pending.quoteSentAt and ("%.3fs"):format(GetTime() - pending.quoteSentAt) or "-", PriceSnipe_NetInfo(), GetFramerate()))
 	SetState("BUYING", "Confirming purchase...")
 	local buy, token = pending, stateToken
-	C_Timer.After(CONFIRM_WAIT, function()
+	C_Timer.After(PriceSnipe_Old() and PriceSnipe_OLD_TIMES.CONFIRM_WAIT or CONFIRM_WAIT, function()
 		if stateToken == token and state == "BUYING" and confirmedCommodity == buy then
 			SetState("READY_CONFIRM", "No answer to the confirm, press hotkey to send it again.")
 		end
@@ -1345,12 +1355,12 @@ function PriceSnipe_Step()	if not db then return end
 	if state == "IDLE" and not running then
 		SetStatus(STOPPED_TEXT)
 	elseif state == "READY_START" then
-		pending.autoConfirm = db.autoConfirm ~= false
+		pending.autoConfirm = db.autoConfirm ~= false and not PriceSnipe_Old()
 		StartPurchase()
 	elseif state == "PRICING" then
 		-- Quotes normally arrive in ~0.2s; a later press re-sends the request
 		-- (keeping the purchase) instead of starting over.
-		if not pending.quotedAt and GetTime() - pricingSince >= QUOTE_RESEND then StartPurchase() end
+		if not pending.quotedAt and GetTime() - pricingSince >= (PriceSnipe_Old() and PriceSnipe_OLD_TIMES.QUOTE_RESEND or QUOTE_RESEND) then StartPurchase() end
 	elseif state == "READY_CONFIRM" then
 		DoConfirm()
 	elseif state == "READY_BID" then
@@ -1437,6 +1447,10 @@ end
 function events.AUCTION_HOUSE_THROTTLED_SYSTEM_READY()
 	lastReadyAt = GetTime()
 	if not ahOpen or not running then return end
+	if PriceSnipe_Old() then
+		if state == "THROTTLED" then DoSearch() end
+		return
+	end
 	local settle = (PriceSnipe_settleUntil or 0) - GetTime()
 	if state == "THROTTLED" and settle > 0 then
 		-- A search right after a cancelled/failed purchase gets "Internal Auction Error".
@@ -1511,12 +1525,12 @@ end
 local function CancelForPriceIncrease(detail)
 	-- Cancelling while the server is busy right after a quote gets an Internal Auction Error;
 	-- the next quote request replaces the open one anyway.
-	if C_AuctionHouse.IsThrottledMessageSystemReady() then
+	if PriceSnipe_Old() or C_AuctionHouse.IsThrottledMessageSystemReady() then
 		CancelPurchase()
 	else
 		DebugLog("CANCEL", "Skipped cancel, auction house busy.")
 	end
-	PriceSnipe_settleUntil = GetTime() + 0.3
+	if not PriceSnipe_Old() then PriceSnipe_settleUntil = GetTime() + 0.3 end
 	sessionStats.aboveMax = sessionStats.aboveMax + 1
 	RefreshStats()
 	Print("Price went above your max" .. (detail and (" (" .. detail .. ")") or "") .. ", purchase cancelled.")
@@ -1672,9 +1686,10 @@ function events.COMMODITY_PURCHASE_FAILED()
 	end
 	confirmedCommodity = nil
 	if state ~= "BUYING" and not reopened then return end
-	PriceSnipe_settleUntil = GetTime() + 0.3
 	sessionStats.failed = sessionStats.failed + 1
 	RefreshStats()
+	if PriceSnipe_Old() then return AutoSearch("Purchase failed, refreshing.") end
+	PriceSnipe_settleUntil = GetTime() + 0.3
 	SearchWhenReady("Purchase failed, refreshing.")
 end
 
@@ -1780,6 +1795,7 @@ local HELP_TEXT = table.concat({
 	"/snipe settings  - open the settings window",
 	"/snipe chum [on | off]  - turn Chumming on or off, or show its status",
 	"/snipe minimap  - show/hide the minimap button",
+	"/snipe logic [current | 2.2.1]  - switch buying logic between the current version and 2.2.1",
 	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
 	H .. "Minimap button|r",
@@ -2477,6 +2493,27 @@ settings:HookScript("OnShow", function()
 	minimapCheck:SetChecked(not (db.minimap and db.minimap.hide))
 end)
 
+settings.oldLogic = CreateFrame("CheckButton", nil, settings, "UICheckButtonTemplate")
+settings.oldLogic:SetSize(24, 24)
+settings.oldLogic:SetPoint("BOTTOMLEFT", 368, 33)
+settings.oldLogic.label = settings.oldLogic:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+settings.oldLogic.label:SetPoint("LEFT", settings.oldLogic, "RIGHT", 2, 0)
+settings.oldLogic.label:SetText("2.2.1 buying logic")
+function PriceSnipe_SetLogic(old)
+	db.buyLogic = old and "2.2.1" or nil
+	settings.oldLogic:SetChecked(old)
+	Print("Buying logic: " .. (old and "2.2.1" or "current") .. ".")
+end
+settings.oldLogic:SetScript("OnClick", function(self) PriceSnipe_SetLogic(self:GetChecked()) end)
+settings.oldLogic:SetScript("OnEnter", function(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:SetText("2.2.1 buying logic")
+	GameTooltip:AddLine("Buy the way 2.2.1 did: two presses (no auto-confirm), longer retry and confirm timeouts, a plain Auto-refresh timer, and no waiting for the auction house after a failed purchase. Unchecked uses the current logic.", 1, 1, 1, true)
+	GameTooltip:Show()
+end)
+settings.oldLogic:SetScript("OnLeave", GameTooltip_Hide)
+settings:HookScript("OnShow", function() settings.oldLogic:SetChecked(PriceSnipe_Old()) end)
+
 -- Auto-refresh delay in seconds (blank resets to the default).
 local refreshLabel = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 refreshLabel:SetPoint("BOTTOMLEFT", 395, 60)
@@ -2528,6 +2565,7 @@ local function Help()
 	print("  /snipe settings  (open the settings window)")
 	print("  /snipe chum [on | off]  (Chumming: list an item every interval)")
 	print("  /snipe minimap   (show/hide the minimap button)")
+	print("  /snipe logic [current | 2.2.1]  (buying logic: current or 2.2.1)")
 	print("  /snipe debug [on | off | clear]  (debug log, saved to a file on /reload)")
 	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
 	print("Set the hotkey in /snipe settings or Options > Keybindings > AddOns > PriceSnipe.")
@@ -2610,6 +2648,11 @@ SlashCmdList.PRICESNIPE = function(input)
 				c.enabled and "on" or "off", c.itemID and ItemName(c.itemID) or "no item", c.price and Money(c.price) or "no price",
 				c.qty, c.interval, chumCount, c.limit))
 		end
+	elseif cmd == "logic" then
+		local arg = rest:lower()
+		if arg == "2.2.1" or arg == "old" then PriceSnipe_SetLogic(true)
+		elseif arg == "current" or arg == "new" then PriceSnipe_SetLogic(false)
+		else Print("Buying logic is " .. (PriceSnipe_Old() and "2.2.1" or "current") .. " (/snipe logic current|2.2.1).") end
 	elseif cmd == "autoconfirm" then
 		local arg = rest:lower()
 		if arg == "on" or arg == "off" then db.autoConfirm = (arg == "on") end
