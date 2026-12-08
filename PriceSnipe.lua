@@ -41,6 +41,7 @@ end
 -- 2.2.1 uses its longer timings (search retry 0.5s, quote re-send 0.6s, quote prompt 1s,
 -- confirm timeout 2s), no auto-confirm, a plain Auto-refresh timer, no re-send of dropped
 -- searches, always cancels a quote over max, and searches right after a failed purchase.
+PriceSnipe_AUTO_DELAY = 0.2 -- seconds between a quote within max and auto-confirm
 PriceSnipe_OLD_TIMES = { SEARCH_RETRY = 0.5, QUOTE_RESEND = 0.6, QUOTE_WAIT = 1, CONFIRM_WAIT = 2 }
 function PriceSnipe_Old()
 	return db ~= nil and db.buyLogic == "2.2.1"
@@ -1577,13 +1578,18 @@ function events.COMMODITY_PRICE_UPDATED(unitPrice, totalPrice)
 	pending.total = totalPrice
 	SetState("READY_CONFIRM", ("%s%d x %s for %s.\nPress hotkey to CONFIRM."):format(
 		raised and "Price rose but still OK.\n" or "", pending.qty, ItemName(pending.itemID), Money(totalPrice)))
-	-- The quote passed the max check above: confirm right away. If the game
-	-- ignores a confirm that isn't from a key press, the timeout in DoConfirm
-	-- puts it back to READY_CONFIRM for a manual press.
+	-- The quote passed the max check above: confirm after a short wait (confirming
+	-- the instant the quote lands failed more often). A hotkey press during the wait
+	-- confirms straight away. If the game ignores a confirm that isn't from a key
+	-- press, the timeout in DoConfirm puts it back to READY_CONFIRM for a manual press.
 	if pending.autoConfirm then
 		pending.autoConfirm = nil
-		DebugLog("AUTO", "Auto-confirming a quote within max.")
-		DoConfirm()
+		local buy, token = pending, stateToken
+		C_Timer.After(PriceSnipe_AUTO_DELAY, function()
+			if stateToken ~= token or state ~= "READY_CONFIRM" or pending ~= buy then return end
+			DebugLog("AUTO", ("Auto-confirming a quote within max after %.2fs."):format(GetTime() - buy.quotedAt))
+			DoConfirm()
+		end)
 	end
 end
 

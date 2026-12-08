@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.22
+
+- Auto-confirm now waits 0.2s after a quote within max before confirming (confirming the instant the quote arrived failed more often in the logs). Pressing the hotkey during the wait confirms straight away. The debug log's `[AUTO]` line shows the actual wait.
+
 ## 2.2.21
 
 - Debug log lines are tagged with the buying logic in use: `{cur}` for current or `{2.2.1}`. Switching logic also logs a `[LOGIC]` line.
