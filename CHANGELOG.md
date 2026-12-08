@@ -3,6 +3,7 @@
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
 ## 2.2.26
+
 - Removed the Min count setting and `/snipe mincount` (added in 2.2.23).
 
 ## 2.2.25
