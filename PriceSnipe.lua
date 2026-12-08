@@ -41,7 +41,7 @@ end
 -- 2.2.1 uses its longer timings (search retry 0.5s, quote re-send 0.6s, quote prompt 1s,
 -- confirm timeout 2s), no auto-confirm, a plain Auto-refresh timer, no re-send of dropped
 -- searches, always cancels a quote over max, and searches right after a failed purchase.
-PriceSnipe_AUTO_DELAY = 0.1 -- seconds between a quote within max and auto-confirm
+PriceSnipe_AUTO_DELAY = 0.05 -- seconds between a quote within max and auto-confirm
 PriceSnipe_OLD_TIMES = { SEARCH_RETRY = 0.5, QUOTE_RESEND = 0.6, QUOTE_WAIT = 1, CONFIRM_WAIT = 2 }
 function PriceSnipe_Old()
 	return db ~= nil and db.buyLogic == "2.2.1"
