@@ -53,13 +53,15 @@ end
 local function DebugLog(kind, text)
 	if not db or not db.debug then return end
 	local log = db.debugLog
-	log[#log + 1] = ("%s %10.3f [%s] %s"):format(date("%Y-%m-%d %H:%M:%S"), GetTime(), kind, text)
+	log[#log + 1] = ("%s %10.3f {%s} [%s] %s"):format(date("%Y-%m-%d %H:%M:%S"), GetTime(),
+		db.buyLogic == "2.2.1" and "2.2.1" or "cur", kind, text)
 	if #log > DEBUG_MAX + 500 then
 		local keep = {}
 		for i = #log - DEBUG_MAX + 1, #log do keep[#keep + 1] = log[i] end
 		db.debugLog = keep
 	end
 end
+PriceSnipe_DebugLog = DebugLog
 local stateToken = 0
 local watchIndex = 1
 local current   -- { itemID, price, qty }
@@ -2501,6 +2503,7 @@ settings.oldLogic.label:SetPoint("LEFT", settings.oldLogic, "RIGHT", 2, 0)
 settings.oldLogic.label:SetText("2.2.1 buying logic")
 function PriceSnipe_SetLogic(old)
 	db.buyLogic = old and "2.2.1" or nil
+	PriceSnipe_DebugLog("LOGIC", "Buying logic set to " .. (old and "2.2.1" or "current") .. ".")
 	settings.oldLogic:SetChecked(old)
 	Print("Buying logic: " .. (old and "2.2.1" or "current") .. ".")
 end
