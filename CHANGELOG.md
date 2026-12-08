@@ -5,6 +5,7 @@ Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every chan
 ## 2.2.26
 
 - Removed the Min count setting and `/snipe mincount` (added in 2.2.23).
+- Removed the 2.2.1 buying logic toggle (Settings checkbox and `/snipe logic`, added in 2.2.20) and the `{cur}`/`{2.2.1}` debug log tags (2.2.21). The current buying logic is always used.
 
 ## 2.2.25
 
