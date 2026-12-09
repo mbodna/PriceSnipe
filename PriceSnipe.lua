@@ -37,7 +37,15 @@ local function DebugArg(v)
 	end
 	return tostring(v)
 end
-PriceSnipe_AUTO_DELAY = 0.05 -- seconds between a quote within max and auto-confirm
+PriceSnipe_AUTO_DELAY = 0.05 -- default seconds between a quote within max and auto-confirm
+-- Auto-confirm wait in seconds (Settings > Confirm wait, /snipe autoconfirm <seconds>).
+function PriceSnipe_AutoDelay()
+	return db and db.autoDelay or PriceSnipe_AUTO_DELAY
+end
+-- Auto-confirm setting for the debug log, e.g. "auto-confirm on, wait 0.05s".
+function PriceSnipe_AutoInfo()
+	return ("auto-confirm %s, wait %gs"):format(db and db.autoConfirm == false and "off" or "on", PriceSnipe_AutoDelay())
+end
 -- Network latency (ms) for the debug log.
 function PriceSnipe_NetInfo()
 	local _, _, home, world = GetNetStats()
@@ -94,6 +102,20 @@ local function Print(...)
 		for i = 1, select("#", ...) do parts[i] = tostring((select(i, ...))) end
 		FeedLog(table.concat(parts, " "))
 	end
+end
+
+-- Sets the auto-confirm wait (0-1s) and notes it in the debug log; returns true if valid.
+function PriceSnipe_SetAutoDelay(value)
+	if not value or value < 0 or value > 1 then
+		Print("Confirm wait must be between 0 and 1 seconds.")
+		return
+	end
+	local old = PriceSnipe_AutoDelay()
+	db.autoDelay = value ~= PriceSnipe_AUTO_DELAY and value or nil
+	if old ~= PriceSnipe_AutoDelay() then
+		DebugLog("SET", ("Auto-confirm wait changed from %gs: %s"):format(old, PriceSnipe_AutoInfo()))
+	end
+	return true
 end
 
 local function Money(copper)
@@ -1309,10 +1331,12 @@ local function DoConfirm()
 	C_AuctionHouse.ConfirmCommoditiesPurchase(pending.itemID, pending.qty)
 	confirmedCommodity = pending
 	pending.confirmSentAt = GetTime()
-	DebugLog("CONFIRM", ("item %s qty %s total %s expected %s since-quote %s since-quote-request %s %s fps %.0f"):format(
+	DebugLog("CONFIRM", ("item %s qty %s total %s expected %s since-quote %s since-quote-request %s %s fps %.0f mode %s wait %gs"):format(
 		tostring(pending.itemID), tostring(pending.qty), tostring(pending.total), tostring(pending.expected),
 		pending.quotedAt and ("%.3fs"):format(GetTime() - pending.quotedAt) or "-",
-		pending.quoteSentAt and ("%.3fs"):format(GetTime() - pending.quoteSentAt) or "-", PriceSnipe_NetInfo(), GetFramerate()))
+		pending.quoteSentAt and ("%.3fs"):format(GetTime() - pending.quoteSentAt) or "-", PriceSnipe_NetInfo(), GetFramerate(),
+		pending.autoFired and "auto" or "manual", PriceSnipe_AutoDelay()))
+	pending.autoFired = nil
 	SetState("BUYING", "Confirming purchase...")
 	local buy, token = pending, stateToken
 	C_Timer.After(CONFIRM_WAIT, function()
@@ -1408,7 +1432,7 @@ function events.ADDON_LOADED(name)
 	for key, value in pairs(CHUM_DEFAULTS) do
 		if not db.chum[key] then db.chum[key] = value end
 	end
-	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (not db.debug and "off" or "on"))
+	DebugLog("LOAD", "PriceSnipe v" .. VERSION .. ", debug " .. (not db.debug and "off" or "on") .. ", " .. PriceSnipe_AutoInfo())
 	for _, entry in pairs(db.items) do
 		-- Percentage limits were removed; drop saved ones.
 		if type(entry.qty) == "string" then entry.qty = nil end
@@ -1431,6 +1455,7 @@ function events.AUCTION_HOUSE_SHOW()
 	sessionStats.aboveMax, sessionStats.failed = 0, 0
 	RefreshStats()
 	SetState("IDLE", STOPPED_TEXT)
+	DebugLog("SET", "Auction house opened: " .. PriceSnipe_AutoInfo())
 	if not AttachToAuctionHouse() then status:Show() end
 	ChumDueNotice()
 end
@@ -1569,9 +1594,11 @@ function events.COMMODITY_PRICE_UPDATED(unitPrice, totalPrice)
 	if pending.autoConfirm then
 		pending.autoConfirm = nil
 		local buy, token = pending, stateToken
-		C_Timer.After(PriceSnipe_AUTO_DELAY, function()
+		local wait = PriceSnipe_AutoDelay()
+		C_Timer.After(wait, function()
 			if stateToken ~= token or state ~= "READY_CONFIRM" or pending ~= buy then return end
-			DebugLog("AUTO", ("Auto-confirming a quote within max after %.2fs."):format(GetTime() - buy.quotedAt))
+			DebugLog("AUTO", ("Auto-confirming a quote within max after %.2fs (wait setting %gs)."):format(GetTime() - buy.quotedAt, wait))
+			buy.autoFired = true
 			DoConfirm()
 		end)
 	end
@@ -1785,6 +1812,7 @@ local HELP_TEXT = table.concat({
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
 	"/snipe chum [on | off]  - turn Chumming on or off, or show its status",
+	"/snipe autoconfirm [on | off | <seconds>]  - auto-confirm a quote within your max after a short wait (on, 0.05s by default; also Settings > Confirm wait)",
 	"/snipe minimap  - show/hide the minimap button",
 	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
@@ -2511,6 +2539,29 @@ end)
 refreshBox:SetScript("OnLeave", GameTooltip_Hide)
 settings:HookScript("OnShow", function() refreshBox.revert(refreshBox) end)
 
+-- Auto-confirm wait in seconds (blank resets to the default).
+do
+	local autoDelayBox = CreateInput(settings, 40)
+	autoDelayBox:SetPoint("TOPLEFT", refreshBox, "BOTTOMLEFT", 0, -6)
+	autoDelayBox.label = settings:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	autoDelayBox.label:SetPoint("RIGHT", autoDelayBox, "LEFT", -8, 0)
+	autoDelayBox.label:SetText("Confirm wait:")
+	autoDelayBox.revert = function(self) self:SetText(("%g"):format(PriceSnipe_AutoDelay())) end
+	autoDelayBox.commit = function(self)
+		local text = strtrim(self:GetText())
+		PriceSnipe_SetAutoDelay(text == "" and PriceSnipe_AUTO_DELAY or tonumber(text))
+		self.revert(self)
+	end
+	autoDelayBox:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:SetText("Auto-confirm wait")
+		GameTooltip:AddLine(("Seconds to wait after a price quote within your max before auto-confirming (0-1, default %g). Blank resets to the default. Also /snipe autoconfirm <seconds>."):format(PriceSnipe_AUTO_DELAY), 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	autoDelayBox:SetScript("OnLeave", GameTooltip_Hide)
+	settings:HookScript("OnShow", function() autoDelayBox.revert(autoDelayBox) end)
+end
+
 local function ToggleMinimapButton()
 	db.minimap.hide = not db.minimap.hide
 	UpdateMinimapButton()
@@ -2533,6 +2584,7 @@ local function Help()
 	print("  /snipe history clear  (erase the order history)")
 	print("  /snipe settings  (open the settings window)")
 	print("  /snipe chum [on | off]  (Chumming: list an item every interval)")
+	print("  /snipe autoconfirm [on | off | <seconds>]  (auto-confirm and its wait)")
 	print("  /snipe minimap   (show/hide the minimap button)")
 	print("  /snipe debug [on | off | clear]  (debug log, saved to a file on /reload)")
 	print("PriceSnipe v" .. VERSION .. ". Full help: click Help in /snipe settings.")
@@ -2618,8 +2670,14 @@ SlashCmdList.PRICESNIPE = function(input)
 		end
 	elseif cmd == "autoconfirm" then
 		local arg = rest:lower()
-		if arg == "on" or arg == "off" then db.autoConfirm = (arg == "on") end
-		Print("Auto-confirm after the first press is " .. (db.autoConfirm ~= false and "on" or "off") .. " (/snipe autoconfirm on|off).")
+		if arg == "on" or arg == "off" then
+			db.autoConfirm = (arg == "on")
+			DebugLog("SET", "Auto-confirm turned " .. arg .. ": " .. PriceSnipe_AutoInfo())
+		elseif arg ~= "" and not PriceSnipe_SetAutoDelay(tonumber(arg)) then
+			return
+		end
+		Print(("Auto-confirm after the first press is %s, wait %gs (/snipe autoconfirm on|off|<seconds>)."):format(
+			db.autoConfirm ~= false and "on" or "off", PriceSnipe_AutoDelay()))
 	elseif cmd == "debug" then		local arg = rest:lower()
 		if arg == "clear" then
 			db.debugLog = {}
