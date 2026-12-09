@@ -2,6 +2,10 @@
 
 Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every change made to the addon and resets to 1 with each new minor or major release (1.0 and 1.1 started at build 46 because 45 development iterations came before the first public release).
 
+## 2.2.28
+
+- Auto-confirm now waits 0.1s by default (was 0.05s). In testing, 0.1s did as well as or better than 0.05s; 0.2s was clearly worse. Change it in **Settings > Confirm wait** or with `/snipe autoconfirm <seconds>`.
+
 ## 2.2.27
 
 - The auto-confirm wait (0.05s) is now configurable: **Settings > Confirm wait** or `/snipe autoconfirm <seconds>` (0–1s; blank in Settings resets to 0.05s).

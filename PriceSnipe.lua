@@ -37,12 +37,12 @@ local function DebugArg(v)
 	end
 	return tostring(v)
 end
-PriceSnipe_AUTO_DELAY = 0.05 -- default seconds between a quote within max and auto-confirm
+PriceSnipe_AUTO_DELAY = 0.1 -- default seconds between a quote within max and auto-confirm
 -- Auto-confirm wait in seconds (Settings > Confirm wait, /snipe autoconfirm <seconds>).
 function PriceSnipe_AutoDelay()
 	return db and db.autoDelay or PriceSnipe_AUTO_DELAY
 end
--- Auto-confirm setting for the debug log, e.g. "auto-confirm on, wait 0.05s".
+-- Auto-confirm setting for the debug log, e.g. "auto-confirm on, wait 0.1s".
 function PriceSnipe_AutoInfo()
 	return ("auto-confirm %s, wait %gs"):format(db and db.autoConfirm == false and "off" or "on", PriceSnipe_AutoDelay())
 end
@@ -1812,7 +1812,7 @@ local HELP_TEXT = table.concat({
 	"/snipe history clear  - erase the order history",
 	"/snipe settings  - open the settings window",
 	"/snipe chum [on | off]  - turn Chumming on or off, or show its status",
-	"/snipe autoconfirm [on | off | <seconds>]  - auto-confirm a quote within your max after a short wait (on, 0.05s by default; also Settings > Confirm wait)",
+	"/snipe autoconfirm [on | off | <seconds>]  - auto-confirm a quote within your max after a short wait (on, 0.1s by default; also Settings > Confirm wait)",
 	"/snipe minimap  - show/hide the minimap button",
 	"/snipe debug [on | off | clear]  - debug log (off by default). /reload saves it; run Export-DebugLog.ps1 in the PriceSnipe folder to write it to a text file",
 	"",
