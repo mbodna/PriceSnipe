@@ -4,7 +4,7 @@ Versions are `MAJOR.MINOR.BUILD`. The build number goes up by one for every chan
 
 ## 2.2.28
 
-- Auto-confirm now waits 0.1s by default (was 0.05s). In testing, 0.1s did as well as or better than 0.05s; 0.2s was clearly worse. Change it in **Settings > Confirm wait** or with `/snipe autoconfirm <seconds>`.
+- Release of the 2.2.27 changes. The default auto-confirm wait stays at 0.05s; change it in **Settings > Confirm wait** or with `/snipe autoconfirm <seconds>`.
 
 ## 2.2.27
 
